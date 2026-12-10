@@ -63,6 +63,18 @@ jobs:
 
           npm run dist -- --version "$VERSION"
           codesign --force --deep --sign - release/native/PaseoIcon.app
+          codesign --verify --strict --deep release/native/PaseoIcon.app
+
+          node -e '
+            const { spawn } = require("node:child_process");
+            const child = spawn("release/native/PaseoIcon.app/Contents/MacOS/PaseoIcon", [], { stdio: "inherit" });
+            const timer = setTimeout(() => { child.kill("SIGTERM"); process.exit(0); }, 3000);
+            child.on("exit", (code, sig) => {
+              clearTimeout(timer);
+              console.error("PaseoIcon exited unexpectedly:", code, sig);
+              process.exit(code || 1);
+            });
+          '
 
           ZIP_NAME="Paseo-Icon-${VERSION}-arm64-unsigned.zip"
           ditto -c -k --keepParent release/native/PaseoIcon.app "release/native/${ZIP_NAME}"
