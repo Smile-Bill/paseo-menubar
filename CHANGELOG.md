@@ -17,12 +17,20 @@ documentation are left to the git history.
   in the panel show the same as a dim subtitle. The live feed is subscribed only
   for the session being displayed, and unsubscribes when the display is switched
   to counts alone.
-- Sessions that finished while Paseo still marks them unread are listed at the
-  top of the panel under **Completed unread**. Opening one clears the flag.
 
 ### Changed
 
-- **Done** is a collapsible section and starts collapsed.
+- The panel groups work into three layers instead of mirroring the sidebar's
+  five buckets: a unified **Needs you** list, then the running sessions, then
+  **Done**, which is a collapsible section and starts collapsed. The Needs you
+  list gathers every workspace waiting on input, failed, or ready to review,
+  together with finished conversations Paseo still marks unread, ranked most
+  urgent first — input, then failure, then finished. The same fact is never
+  listed twice: a finished conversation replaces its workspace's
+  ready-to-review row, because its click is the one that clears the unread
+  flag. The menu bar badge is the list's count, shown as a bell beside the
+  running-session count, so the icon, the summary, and the list finally say
+  the same number.
 
 ## [0.4.0] — 2026-10-05
 

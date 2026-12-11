@@ -11,9 +11,9 @@ Licensed under AGPL-3.0-or-later. See [LICENSE](LICENSE).
 ## What it looks like
 
 The tray icon is whichever bucket is most urgent across every host you watch,
-badged with how many workspaces are in it. The menu groups the workspaces the
-same way the Paseo sidebar does — **Needs input**, **Failed**, **Ready to
-review**, **Working**, **Done** — and clicking a row opens it in Paseo.
+badged with how many entries need you. The panel groups the work into three
+layers — **Needs you**, the running sessions, **Done** — and clicking a row
+opens it in Paseo.
 
 <table>
 <tr>
@@ -28,14 +28,18 @@ review**, **Working**, **Done** — and clicking a row opens it in Paseo.
 </tr>
 </table>
 
-Only **Needs input**, **Failed**, and **Ready to review** are counted, so the
-badge disappears once the remaining work is just running or done. Click any
-screenshot for a full-size copy.
+The **Needs you** list gathers every workspace waiting on input, failed, or
+ready to review, together with finished conversations Paseo still marks
+unread, ranked most urgent first — input, then failure, then finished. A
+finished conversation and its workspace's ready-to-review row are the same
+fact seen from two sides, so the list carries it once, under the
+conversation's own name: that is the click that opens it and clears the
+unread flag. The rows carry the mark of what is being asked — a hand for
+input, a cross for a failure, a green check for a finished conversation — so
+the grouping costs no information. Click any screenshot for a full-size copy.
 
-Sessions that have finished but which Paseo still marks as unread are listed at
-the top of the panel under **Completed unread**, each with a green check and its
-workspace or host as a suffix; clicking one opens it in Paseo and clears the
-unread flag. The **Done** section itself is collapsible and starts collapsed —
+The running sessions follow beneath the list, each showing what its agent is
+doing right now, and **Done** is a collapsible section that starts collapsed —
 click its heading to expand or fold it away.
 
 Below the workspaces, each host reports whether it is connected, so a daemon
@@ -82,10 +86,10 @@ one of those is fixed.
 
 ## Menu bar display
 
-The play and envelope counts show running sessions and completed sessions that
-Paseo still marks as unread. The menu bar display picker can show counts alone,
-cycle through every running session, or cycle through sessions selected in the
-panel. Click a session in the panel to open it in Paseo.
+The bell and sneaker counts show how many entries the Needs you list holds and
+how many sessions are running. The menu bar display picker can show counts
+alone, cycle through every running session, or cycle through sessions selected
+in the panel. Click a session in the panel to open it in Paseo.
 
 When a running session is on the menu bar, the label shows what that session is
 doing right now rather than its name: the tool call in flight (**Running
