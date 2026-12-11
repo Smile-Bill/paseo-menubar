@@ -7,7 +7,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries describe what changed for someone running the app. Refactors, tests, and
 documentation are left to the git history.
 
-## [Unreleased]
+## [0.5.0] — 2026-12-11
+
+This is the first release under this fork's own line. From here the fork is
+maintained independently; upstream's releases are tracked for compatibility
+and cherry-picks, not for features.
 
 ### Added
 
@@ -17,6 +21,11 @@ documentation are left to the git history.
   in the panel show the same as a dim subtitle. The live feed is subscribed only
   for the session being displayed, and unsubscribes when the display is switched
   to counts alone.
+- A Simplified Chinese interface, following macOS's language preferences, and a
+  Chinese README.
+- A daemon password saved in Keychain when a direct connection needs one, with
+  **Save and Retry**, **Remove Saved Password**, and precedence over the desktop
+  app's own credential.
 
 ### Changed
 
@@ -31,6 +40,16 @@ documentation are left to the git history.
   flag. The menu bar badge is the list's count, shown as a bell beside the
   running-session count, so the icon, the summary, and the list finally say
   the same number.
+- Releases are built by this fork's CI as ad-hoc signed zip archives, unsigned
+  and not notarized.
+
+### Fixed
+
+- Collapsing a long **Done** section now shrinks the panel; the resizer had
+  measured the scroll view's clamped height as the content height and left the
+  rows floating in a panel sized for the expanded menu.
+
+[0.5.0]: https://github.com/Smile-Bill/paseo-menubar/compare/v0.4.0...v0.5.0
 
 ## [0.4.0] — 2026-10-05
 

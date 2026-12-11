@@ -42,19 +42,21 @@
 
 ## 安装
 
-```bash
-brew install --cask gpambrozio/tap/paseo-menubar
-```
+从[最新发布页](https://github.com/Smile-Bill/paseo-menubar/releases/latest)
+下载 zip，解压后把 `PaseoIcon.app` 拖入 `/Applications`。
 
-或从[最新发布页](https://github.com/gpambrozio/paseo-menubar/releases/latest)
-下载 dmg。
+构建仅支持 Apple Silicon，需要 macOS 14 或更高版本。本 fork 的构建为
+ad-hoc 签名、未经公证：首次打开可能需要右键 → **打开**，或对解压后的
+应用执行 `xattr -cr PaseoIcon.app`。
 
-构建仅支持 Apple Silicon，需要 macOS 14 或更高版本。应用与磁盘镜像均已签名
-并公证，Gatekeeper 可直接打开，无需右键绕过。
+本仓库是
+[gpambrozio/paseo-menubar](https://github.com/gpambrozio/paseo-menubar)
+的独立维护分支；上游的 Homebrew cask
+（`brew install --cask gpambrozio/tap/paseo-menubar`）安装的是上游版本，
+不是本 fork 的构建。
 
-如需卸载，执行 `brew uninstall --cask paseo-menubar` —— 若还想连同应用自身
-的偏好设置一起删除，把 `--cask` 换成 `--zap`。要删除保存在钥匙串中的密码，
-请使用托盘中的**移除已保存密码**。
+如需卸载：若曾在钥匙串保存过密码，先使用托盘中的**移除已保存密码**，
+再从托盘退出（**退出 Paseo Icon**），最后从 `/Applications` 删除应用。
 
 ## 系统要求
 

@@ -47,18 +47,21 @@ that has gone away is visible rather than silently missing.
 
 ## Install
 
-```bash
-brew install --cask gpambrozio/tap/paseo-menubar
-```
+Download the zip from [the latest release](https://github.com/Smile-Bill/paseo-menubar/releases/latest),
+unzip it, and drop `PaseoIcon.app` into `/Applications`.
 
-Or download the dmg from [the latest release](https://github.com/gpambrozio/paseo-menubar/releases/latest).
+Builds are Apple Silicon only and need macOS 14 or later. This fork's builds
+are ad-hoc signed and not notarized, so the first launch may need a
+right-click → **Open**, or `xattr -cr PaseoIcon.app` on the unzipped app.
 
-Builds are Apple Silicon only and need macOS 14 or later. The app and the disk image
-are both signed and notarized, so Gatekeeper opens it without a right-click detour.
+This repository is an independently maintained fork of
+[gpambrozio/paseo-menubar](https://github.com/gpambrozio/paseo-menubar); the
+upstream Homebrew cask (`brew install --cask gpambrozio/tap/paseo-menubar`)
+installs the upstream build, not this one.
 
-To remove it, `brew uninstall --cask paseo-menubar` — or `--zap` instead of
-`--cask` to take its own preferences with it. Use **Remove Saved Password** in the
-tray to delete a password you saved in Keychain.
+To remove the app, use **Remove Saved Password** in the tray first if you
+saved one in Keychain, quit from the tray (**Quit Paseo Icon**), and delete
+it from `/Applications`.
 
 ## Requirements
 

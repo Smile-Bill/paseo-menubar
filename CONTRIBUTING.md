@@ -1,5 +1,13 @@
 # Contributing
 
+> **Fork note.** This repository is an independently maintained fork of
+> [gpambrozio/paseo-menubar](https://github.com/gpambrozio/paseo-menubar).
+> Changes land on this fork's `main` directly and are not proposed upstream;
+> the Pull requests section at the end describes upstream's process and is
+> kept only for reference. Upstream `main` is watched weekly for commits
+> worth cherry-picking — bug fixes and registry-format changes in
+> particular. Everything below still applies as written.
+
 Thanks for looking. Issues and pull requests are welcome — this is a small
 project, so the shortest path is usually to open an issue first and check the
 change makes sense before writing it.

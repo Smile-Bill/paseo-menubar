@@ -1,0 +1,55 @@
+name: upstream-watch
+
+# The fork is maintained independently, but the wire pin and the registry
+# reader both have to keep up with the Paseo app. Upstream lands those
+# adaptations first, so watch its main weekly and open an issue when it has
+# commits this fork lacks; cherry-pick the fixes, ignore the rest.
+
+on:
+  schedule:
+    - cron: "23 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Report commits upstream has that this fork lacks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REPO: gpambrozio/paseo-menubar
+          WATCH_TITLE: "Upstream watch: commits worth cherry-picking"
+        run: |
+          set -euo pipefail
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch upstream main --quiet
+
+          NEW=$(git rev-list --count HEAD..upstream/main)
+          if [ "$NEW" -eq 0 ]; then
+            echo "No new upstream commits."
+            exit 0
+          fi
+
+          BODY="## New upstream commits ($NEW)"
+          BODY="${BODY}
+
+          $(git log HEAD..upstream/main --format='- %h %s (%an, %ad)' --date=short)
+
+          Cherry-pick what matters — bug fixes and registry-format adaptations
+          in particular — and ignore the rest. Check CONTRIBUTING.md's fork
+          note before merging anything wholesale."
+
+          EXISTING=$(gh issue list --state open --search "Upstream watch in:title" --json number --jq 'if length > 0 then .[0].number else "" end')
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$WATCH_TITLE" --body "$BODY"
+          fi
