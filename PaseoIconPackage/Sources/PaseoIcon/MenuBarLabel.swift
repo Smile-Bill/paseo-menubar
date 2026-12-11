@@ -140,11 +140,14 @@ final class MenuBarDisplayState {
 
     private func renderNow() {
         let session = activeSession()
-        let maxCarouselWidth = sessions.map { MenuBarRenderer.titleWidth(for: $0.menuBarText) }.max()
+        // A fixed title box whenever a session is shown. Sizing it to the text
+        // made the whole status item creep wider with every streamed word and
+        // jump again on each carousel step; the live text overflows the box
+        // almost always anyway, so the compact sizing bought nothing.
         image = MenuBarRenderer.render(
             model: model,
             session: session,
-            titleBoxWidth: maxCarouselWidth.map { min(max(ceil($0), 88), MenuBarRenderer.maxTitleWidth) },
+            titleBoxWidth: session == nil ? nil : MenuBarRenderer.maxTitleWidth,
             scrollOffset: paused || reduceMotion ? 0 : scrollOffset
         )
         updateAccessibility(session: session)
