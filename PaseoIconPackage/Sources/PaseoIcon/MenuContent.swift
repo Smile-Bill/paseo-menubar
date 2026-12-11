@@ -51,20 +51,24 @@ struct MenuContent: View {
             .background(GeometryReader { proxy in
                 Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
             })
+            // The resizer backs the rows, not the scroll view. In the overflow
+            // layout the scroll view is pinned at `maxHeight`, so a resizer
+            // placed on it would measure the cap as the content height after a
+            // collapse, conclude the panel already fits, and leave the rows
+            // floating centred in a panel sized for the expanded menu — which
+            // is what expanding then collapsing a long Done section did.
+            .background(PanelResizer(trigger: PanelResizeTrigger(
+                items: items,
+                displayMode: coordinator.sessionDisplayMode,
+                runningCount: coordinator.model.runningSessions.count,
+                needsYouCount: coordinator.model.needsYouCount,
+                runningLiveFlags: coordinator.model.runningSessions.map {
+                    if let live = $0.liveActivity, !live.isEmpty, live != $0.title { return true }
+                    return false
+                }
+            )))
         }
         .frame(width: MenuMetrics.width)
-        // Collapsing a row makes the content shorter; nothing else makes the
-        // panel follow it.
-        .background(PanelResizer(trigger: PanelResizeTrigger(
-            items: items,
-            displayMode: coordinator.sessionDisplayMode,
-            runningCount: coordinator.model.runningSessions.count,
-            needsYouCount: coordinator.model.needsYouCount,
-            runningLiveFlags: coordinator.model.runningSessions.map {
-                if let live = $0.liveActivity, !live.isEmpty, live != $0.title { return true }
-                return false
-            }
-        )))
         // Two layouts, and the menu needs both.
         //
         // `fixedSize` is what keeps a short menu from opening as an empty
