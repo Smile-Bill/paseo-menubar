@@ -151,7 +151,11 @@ struct MenuModelTests {
 
     @Test("draws no rule when only one section has anything in it")
     func singleSection() {
-        let items = build(model(sections: [TrayMenuSection(bucket: .done, rows: [row()], overflow: 0)]))
+        // Expanded, so the section holds its rows and the shape under the
+        // heading is the rows themselves; collapsed, the heading is followed
+        // by the footer's rule, which is a different shape this test is not
+        // about.
+        let items = build(model(sections: [TrayMenuSection(bucket: .done, rows: [row()], overflow: 0)]), doneExpanded: true)
         if case .separator = items[0] { Issue.record("leading separator") }
         if case .separator = items[1] { Issue.record("separator after the heading") }
     }
