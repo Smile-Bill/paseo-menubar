@@ -43,10 +43,11 @@
 ## 安装
 
 从[最新发布页](https://github.com/Smile-Bill/paseo-menubar/releases/latest)
-下载 zip，解压后把 `PaseoIcon.app` 拖入 `/Applications`。
+下载 dmg，打开后把 `PaseoIcon.app` 拖到旁边的 `Applications` 文件夹上即可。
+发布页同时附带应用的裸 zip 包，供喜欢手动拷贝的使用。
 
 构建仅支持 Apple Silicon，需要 macOS 14 或更高版本。本 fork 的构建为
-ad-hoc 签名、未经公证：首次打开可能需要右键 → **打开**，或对解压后的
+ad-hoc 签名、未经公证：首次打开可能需要右键 → **打开**，或对安装后的
 应用执行 `xattr -cr PaseoIcon.app`。
 
 本仓库是

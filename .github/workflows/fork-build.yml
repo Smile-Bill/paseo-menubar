@@ -76,15 +76,26 @@ jobs:
             });
           '
 
-          ZIP_NAME="Paseo-Icon-${VERSION}-arm64-unsigned.zip"
-          ditto -c -k --keepParent release/native/PaseoIcon.app "release/native/${ZIP_NAME}"
+          # The drag-to-Applications dmg is the install flow; the zip is the
+          # spare. Both are built from the ad-hoc signed bundle, so they carry
+          # its signature the way `ditto` would have.
+          node --input-type=module -e "
+            import { makeArtifacts } from './scripts/native-bundle.mjs';
+            await makeArtifacts({ app: 'release/native/PaseoIcon.app', out: 'release/native', version: '${VERSION}' });
+          "
+          DMG_NAME="Paseo-Icon-${VERSION}-arm64.dmg"
+          ZIP_NAME="Paseo-Icon-${VERSION}-arm64-mac.zip"
+          test -f "release/native/${DMG_NAME}" && test -f "release/native/${ZIP_NAME}"
+          echo "DMG_NAME=${DMG_NAME}" >> "$GITHUB_ENV"
           echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
 
       - name: Upload macOS app artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Paseo-Icon-${{ env.VERSION }}-arm64-unsigned
-          path: release/native/${{ env.ZIP_NAME }}
+          name: Paseo-Icon-${{ env.VERSION }}-arm64
+          path: |
+            release/native/${{ env.DMG_NAME }}
+            release/native/${{ env.ZIP_NAME }}
           if-no-files-found: error
 
       - name: Publish unsigned artifact on tag release
@@ -94,9 +105,9 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "release/native/${ZIP_NAME}" --clobber
+            gh release upload "${GITHUB_REF_NAME}" "release/native/${DMG_NAME}" "release/native/${ZIP_NAME}" --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" "release/native/${ZIP_NAME}" \
+            gh release create "${GITHUB_REF_NAME}" "release/native/${DMG_NAME}" "release/native/${ZIP_NAME}" \
               --title "${GITHUB_REF_NAME} (Unsigned Fork Build)" \
-              --notes "Automated unsigned macOS arm64 build from fork."
+              --notes "Automated unsigned macOS arm64 build from fork. Open the dmg and drag PaseoIcon.app onto Applications."
           fi

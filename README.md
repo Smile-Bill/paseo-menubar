@@ -47,12 +47,14 @@ that has gone away is visible rather than silently missing.
 
 ## Install
 
-Download the zip from [the latest release](https://github.com/Smile-Bill/paseo-menubar/releases/latest),
-unzip it, and drop `PaseoIcon.app` into `/Applications`.
+Download the dmg from [the latest release](https://github.com/Smile-Bill/paseo-menubar/releases/latest),
+open it, and drag `PaseoIcon.app` onto the `Applications` folder beside it. A
+plain zip of the app is attached to the release as well, if you prefer to copy
+it yourself.
 
 Builds are Apple Silicon only and need macOS 14 or later. This fork's builds
 are ad-hoc signed and not notarized, so the first launch may need a
-right-click → **Open**, or `xattr -cr PaseoIcon.app` on the unzipped app.
+right-click → **Open**, or `xattr -cr PaseoIcon.app` on the installed app.
 
 This repository is an independently maintained fork of
 [gpambrozio/paseo-menubar](https://github.com/gpambrozio/paseo-menubar); the
