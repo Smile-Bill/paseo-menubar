@@ -109,7 +109,7 @@ struct TrayViewModelTests {
     }
 
     @Test("paints the icon with the bucket of the most urgent needs-you kind")
-    func iconFollowsNeedsYouRanking() {
+    func iconFollowsNeedsYouRanking() throws {
         // The icon rule no longer walks the section order: it is the first
         // entry's kind mapped straight onto its bucket. A missing mapping
         // would drop the icon to `running` or `done` while the list still
@@ -562,7 +562,7 @@ struct TrayNeedsYouTests {
     }
 
     @Test("merges a finished session and its workspace's attention bucket into one entry")
-    func deduplicatesFinishedAndAttention() {
+    func deduplicatesFinishedAndAttention() throws {
         // The workspace says ready-to-review and its agent says finished and
         // unread. Two rows for one fact is the duplication this list exists
         // to remove; the session entry wins because it is the deeper link —
