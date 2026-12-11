@@ -1,5 +1,7 @@
 # Paseo Icon
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 A menu-bar indicator for [Paseo](https://paseo.sh) workspaces on macOS. It shows
 which of your workspaces need input, failed, are ready to review, or are still
 working, and lets you jump straight to one from the tray — no window, no dock icon.
@@ -29,6 +31,12 @@ review**, **Working**, **Done** — and clicking a row opens it in Paseo.
 Only **Needs input**, **Failed**, and **Ready to review** are counted, so the
 badge disappears once the remaining work is just running or done. Click any
 screenshot for a full-size copy.
+
+Sessions that have finished but which Paseo still marks as unread are listed at
+the top of the panel under **Completed unread**, each with a green check and its
+workspace or host as a suffix; clicking one opens it in Paseo and clears the
+unread flag. The **Done** section itself is collapsible and starts collapsed —
+click its heading to expand or fold it away.
 
 Below the workspaces, each host reports whether it is connected, so a daemon
 that has gone away is visible rather than silently missing.
@@ -78,6 +86,19 @@ The play and envelope counts show running sessions and completed sessions that
 Paseo still marks as unread. The menu bar display picker can show counts alone,
 cycle through every running session, or cycle through sessions selected in the
 panel. Click a session in the panel to open it in Paseo.
+
+When a running session is on the menu bar, the label shows what that session is
+doing right now rather than its name: the tool call in flight (**Running
+`npm test`**, **Reading `MenuBarLabel.swift`**, **Editing…**, **Searching…**),
+or, when no tool is running, the latest model output as it streams in, or the
+plan step currently under way. The agent's thinking is never shown; if a turn
+has just started and has produced nothing yet, the label falls back to the
+session name until output arrives. Workspace rows in the panel keep the session
+name and show the same live content as a dim subtitle beneath it.
+
+The live feed is subscribed only for the session the menu bar is actually
+displaying — switching the display to counts alone unsubscribes, so idling
+costs nothing.
 
 The interface follows macOS language preferences. English and Simplified Chinese
 are bundled. To add a language, copy the English `Localizable.strings` catalog

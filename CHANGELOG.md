@@ -7,6 +7,23 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries describe what changed for someone running the app. Refactors, tests, and
 documentation are left to the git history.
 
+## [Unreleased]
+
+### Added
+
+- When a running session is on the menu bar, the label shows what that session
+  is doing right now: the tool call in flight, or the latest model output as it
+  streams, or the plan step under way. Thinking is never shown. Workspace rows
+  in the panel show the same as a dim subtitle. The live feed is subscribed only
+  for the session being displayed, and unsubscribes when the display is switched
+  to counts alone.
+- Sessions that finished while Paseo still marks them unread are listed at the
+  top of the panel under **Completed unread**. Opening one clears the flag.
+
+### Changed
+
+- **Done** is a collapsible section and starts collapsed.
+
 ## [0.4.0] — 2026-10-05
 
 **This release requires macOS 14 (Sonoma) or later.** Earlier releases ran on
