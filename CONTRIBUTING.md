@@ -47,14 +47,16 @@ changed deliberately.
 
 The rule that shapes this codebase: **if it does not touch AppKit or SwiftUI, it
 does not belong in the app target.** `PaseoIconCore` is the whole program and is
-tested without a menu bar; `PaseoIcon` is the `MenuBarExtra` shell around it and
+tested without a menu bar; `PaseoIcon` is the AppKit shell around it and
 decides nothing. If you find yourself adding a decision to `AppCoordinator`, that
 is the signal to extract it into the core, where a test can reach it. AGENTS.md
 has the full module map.
 
 A few rules that are easy to violate without knowing:
 
-- **Never create a window.** `MenuBarExtra` in menu style is the whole interface.
+- **The panel is the only window.** It is the `NSPanel` `TrayPanelController` owns, sized
+  from the rows' measured height by one writer. No free-standing window, preferences
+  window included, is ever created.
 - **Never derive a workspace's state.** Render the status the daemon computed.
   A second copy of that rule here is a second answer, and no test in either repo
   would catch the day they diverge. A bucket this build does not know gets its

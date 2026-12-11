@@ -1,71 +1,26 @@
 import AppKit
 import PaseoIconCore
-import SwiftUI
 
-/// The menu bar app. `MenuBarExtra` in window style is the whole interface, and
-/// every action lives in its panel. No free-standing window is ever created:
-/// the panel belongs to the menu bar item and closes when it resigns key.
+/// The app. The tray — a status item and the panel beneath it — is owned by
+/// `TrayPanelController`; this is only the process around it. No dock icon,
+/// no free-standing window: the panel belongs to the status item and closes
+/// when it resigns key.
 @main
-struct PaseoIconApp: App {
-    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
-    @State private var coordinator = AppCoordinator()
-    /// Collapsed by default: the host block answers "is everything connected?"
-    /// in one line, and the names behind it are the follow-up question. Scene
-    /// state, so the answer survives the panel closing.
-    @State private var hostsExpanded = false
-    /// Collapsed by default so active/unread work stays front and center.
-    @State private var doneExpanded = false
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuContent(
-                items: MenuModel.build(
-                    coordinator.model,
-                    loginItemEnabled: coordinator.loginItemEnabled,
-                    hostsExpanded: hostsExpanded,
-                    doneExpanded: doneExpanded
-                ),
-                coordinator: coordinator,
-                toggleHosts: { hostsExpanded.toggle() },
-                toggleDone: { doneExpanded.toggle() }
-            )
-            .onAppear { coordinator.setPanelVisible(true) }
-            .onDisappear {
-                // Resume carousel/marquee on the next main-actor turn so panel
-                // dismissal completes before any status item redraw begins.
-                Task { @MainActor in coordinator.setPanelVisible(false) }
-            }
-        } label: {
-            MenuBarStatusLabel(display: coordinator.menuBarDisplay)
-                .task {
-                    // The delegate is created by AppKit and cannot reach the
-                    // scene's state on its own; this is the one place both
-                    // exist. Weakly held there, so nothing is kept alive by it.
-                    appDelegate.coordinator = coordinator
-                    coordinator.start()
-                }
-        }
-        // Window style, stated rather than left to `.automatic`. The panel is
-        // the whole interface: menu style makes every row an `NSMenuItem`,
-        // which drops view modifiers and draws a non-clickable row in the
-        // disabled grey, so a section heading could not be given the weight it
-        // needed. This is still not a free-standing window — the panel belongs
-        // to the menu bar item and closes when it resigns key.
-        .menuBarExtraStyle(.window)
+enum PaseoIconMain {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.run()
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Set by the scene once both exist. Quitting from the menu calls `stop()`
-    /// itself; logging out and shutting down bypass that row, and the Electron
-    /// build caught them with `before-quit`. A raw `SIGTERM` still gets neither,
-    /// because AppKit installs no handler for it — the sockets close with the
-    /// process instead.
-    weak var coordinator: AppCoordinator?
-
-    func applicationWillTerminate(_ notification: Notification) {
-        coordinator?.stop()
-    }
+    /// The object graph's root: the store, the fleet, the view model.
+    private let coordinator = AppCoordinator()
+    /// Set up once the fleet is started; owns the status item and the panel.
+    private var tray: TrayPanelController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // No dock icon; this app is the menu bar item. The bundle sets
@@ -94,6 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
             NSApplication.shared.terminate(nil)
         }
+
+        coordinator.start()
+        tray = TrayPanelController(coordinator: coordinator)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        coordinator.stop()
     }
 
     private func isAlreadyRunning() -> Bool {

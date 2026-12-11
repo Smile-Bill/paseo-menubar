@@ -13,6 +13,18 @@ import SwiftUI
 final class AppCoordinator {
     private(set) var model: TrayViewModel = .empty
     private(set) var loginItemEnabled = false
+    /// Shows or hides the per-host rows. The panel's own state, kept here so
+    /// it survives the panel closing — it used to live in the scene that
+    /// hosted the panel; the panel now belongs to `TrayPanelController`.
+    var hostsExpanded = false
+    /// Shows or hides the completed (`Done`) workspace rows, collapsed by
+    /// default so active/unread work stays front and center.
+    var doneExpanded = false
+
+    /// Set by the tray controller. Panel rows call `hidePanel()` where they
+    /// used to dismiss a `MenuBarExtra` scene: actions that take the user
+    /// elsewhere close the panel first, the way a menu row did.
+    @ObservationIgnored var requestHidePanel: (() -> Void)?
 
     @ObservationIgnored let menuBarDisplay = MenuBarDisplayState()
 
@@ -46,6 +58,10 @@ final class AppCoordinator {
 
     func setPanelVisible(_ visible: Bool) {
         menuBarDisplay.setPaused(visible)
+    }
+
+    func hidePanel() {
+        requestHidePanel?()
     }
 
     private func syncMenuBarDisplay() {

@@ -52,6 +52,17 @@ AppKit's `NSStatusItem` is not used unless a need appears that `MenuBarExtra`
 cannot meet: a live animated status view, distinguishing left from right
 click, or a popover positioned by hand. None is in scope.
 
+> **0.5.6 fork amendment.** That need appeared. `MenuBarExtra`'s window grows
+> with its content and never shrinks, and its hosting view answers
+> `fittingSize` `(0, 0)` — workable while the panel's height was static, but
+> the panel now tracks its rows (live subtitles, collapsible Done, a Needs you
+> list), and a window that cannot shrink cannot track. The tray is an
+> `NSStatusItem` + `NSPanel` owned by `TrayPanelController`, which writes the
+> panel's frame from one number: the height SwiftUI measures for the rows,
+> clamped to the cap. The menu stays data (`MenuModel` untouched); what this
+> replaces is the shell, not what the tray shows. The "no window" rule is
+> amended to "exactly one window, the panel, owned by the controller."
+
 The deployment floor is macOS 14. `MenuBarExtra` and `ImageRenderer` need 13;
 the Observation framework needs 14. This raises the floor from the Electron
 build's 13, and the cask's `depends_on macos` line changes with the first

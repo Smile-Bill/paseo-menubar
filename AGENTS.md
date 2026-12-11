@@ -10,7 +10,7 @@ comes from the daemon, never from a client-side derivation. The design docs expl
 
 **The app is a Swift package.** `PaseoIconPackage/` holds everything that ships:
 `PaseoIconCore` is the whole program and is tested without a menu bar, `PaseoIcon` is the
-`MenuBarExtra` shell around it. What is left at the repository root is build tooling under
+AppKit shell around it (`NSStatusItem` + `NSPanel`, owned by `TrayPanelController`). What is left at the repository root is build tooling under
 `scripts/`, plain `.mjs` that nothing compiles. The Electron app this replaced was deleted
 at the end of the native parity plan.
 
@@ -68,7 +68,8 @@ app that no agent can see.
 | `PaseoIcon/MenuBarLabel.swift` | The rendered menu bar item: glyph plus count. |
 | `PaseoIcon/MenuContent.swift` | Renders `[MenuItem]` as the panel's rows, the metrics they share, and the shrink the panel will not do for itself. Decides nothing. |
 | `PaseoIcon/AppCoordinator.swift` | The object graph, login item, alerts, `NSWorkspace`. |
-| `PaseoIcon/PaseoIconApp.swift` | The `MenuBarExtra` scene and the app delegate. |
+| `PaseoIcon/PaseoIconApp.swift` | The AppKit entry point and the app delegate. |
+| `PaseoIcon/TrayPanelController.swift` | The status item and the panel: show, hide, position, size. The only window the app owns. |
 
 `HostFleet` and `RegistrySession` exist because the first cut put their logic in the app
 layer, where nothing could test it. If you find yourself adding a decision to
@@ -76,13 +77,13 @@ layer, where nothing could test it. If you find yourself adding a decision to
 
 ## Critical rules
 
-- **The panel is the whole interface, and there is still no window.** `MenuBarExtra` is in
-  window style, stated rather than inferred. It was menu style until 2026-09-17: an
-  `NSMenu` row is an `NSMenuItem`, which drops the view modifiers on the way in and draws a
-  non-clickable row in the disabled grey however the title is attributed — so the section
-  headings could not be given weight and colour, and nothing else could be styled either.
-  The panel belongs to the menu bar item and closes when it resigns key; a free-standing
-  window, a preferences window included, is still deliberately deferred.
+- **The panel is the whole interface, and there is exactly one window.** It was menu style
+  until 2026-09-17 (an `NSMenu` row drops the view modifiers and draws a non-clickable row
+  in the disabled grey), then a `MenuBarExtra` window scene, and since the 0.5.6 fork
+  amendment an `NSPanel` owned outright by `TrayPanelController`: `MenuBarExtra`'s window
+  grows with its content and never shrinks, which a panel whose height tracks its rows
+  cannot live with. The panel belongs to the status item and closes when it resigns key;
+  a free-standing window, a preferences window included, is still deliberately deferred.
 - **The wire is pinned to `@getpaseo/protocol` 0.4.0 and `protocolVersion: 1`**, and the
   Swift structs are a hand-written copy of that slice. Paseo guarantees that old clients
   parse messages from new daemons; that guarantee is what makes the copy safe. The npm

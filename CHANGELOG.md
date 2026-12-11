@@ -7,6 +7,29 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries describe what changed for someone running the app. Refactors, tests, and
 documentation are left to the git history.
 
+## [0.5.6] — 2026-12-11
+
+### Fixed
+
+- The panel tracked its rows unreliably: opening it, or expanding and
+  collapsing **Done**, sometimes left the rows floating in a window sized for
+  an earlier state, with a scrollbar down its edge. The `MenuBarExtra` window
+  the panel lived in grows with its content and never shrinks, and three
+  rounds of resizing tricks could not make one window obey two writers.
+
+### Changed
+
+- The tray is now an `NSStatusItem` and an `NSPanel` owned outright by the
+  app (`TrayPanelController`). The panel's frame is written from one number —
+  the height SwiftUI measures for the rows, clamped to the cap — so it fits
+  its content in every state, and the scrollbar is gone. Clicking outside,
+  pressing Escape, or switching apps still closes it.
+
+### Added
+
+- The panel footer names the running version (`Paseo Icon x.y.z`), so the
+  build on screen can be told from the build on disk.
+
 ## [0.5.0] — 2026-12-11
 
 This is the first release under this fork's own line. From here the fork is

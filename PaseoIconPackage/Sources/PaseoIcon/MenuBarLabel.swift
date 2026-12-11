@@ -2,22 +2,6 @@ import AppKit
 import PaseoIconCore
 import SwiftUI
 
-/// Renders the menu bar status item image from `MenuBarDisplayState`.
-///
-/// Deliberately reads only `display` — not `AppCoordinator` — so marquee scroll
-/// ticks update only the status bar image and never re-evaluate the popover
-/// scene or `MenuModel.build`.
-struct MenuBarStatusLabel: View {
-    let display: MenuBarDisplayState
-
-    var body: some View {
-        Image(nsImage: display.image)
-            .accessibilityLabel(display.accessibilityLabel)
-            .accessibilityValue(display.accessibilityValue)
-            .help(display.helpText)
-    }
-}
-
 /// Owns the menu bar's rendered `NSImage`, session carousel selection, and
 /// marquee scroll timer.
 ///
@@ -32,6 +16,12 @@ final class MenuBarDisplayState {
     private(set) var accessibilityValue: String = ""
     private(set) var helpText: String = ""
     private(set) var currentSessionID: String?
+
+    /// Set by the tray controller: called after the rendered image or its
+    /// strings change, so the status item button can be refreshed. A SwiftUI
+    /// label re-rendered itself on these; an `NSStatusItem` button has no
+    /// observation of its own and needs the hook.
+    @ObservationIgnored var onUpdate: (() -> Void)?
 
     @ObservationIgnored private var model: TrayViewModel = .empty
     @ObservationIgnored private var sessions: [TrayRunningSession] = []
@@ -151,6 +141,7 @@ final class MenuBarDisplayState {
             scrollOffset: paused || reduceMotion ? 0 : scrollOffset
         )
         updateAccessibility(session: session)
+        onUpdate?()
     }
 
     private func updateAccessibility(session: TrayRunningSession?) {

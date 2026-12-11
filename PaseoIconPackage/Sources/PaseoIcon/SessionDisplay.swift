@@ -26,7 +26,6 @@ enum SessionDisplayMode: String, CaseIterable {
 
 struct SessionPanel: View {
     let coordinator: AppCoordinator
-    @Environment(\.dismiss) private var dismiss
 
     private var runningCount: Int { coordinator.model.runningSessions.count }
     private var needsYouCount: Int { coordinator.model.needsYouCount }
@@ -104,7 +103,7 @@ struct SessionPanel: View {
                             isDisplayedInMenuBar: session.id == currentSessionID,
                             onToggleSelected: { coordinator.setSessionSelected(session.id, selected: $0) },
                             onOpen: {
-                                dismiss()
+                                coordinator.hidePanel()
                                 Task { @MainActor in coordinator.openWorkspace(session.target) }
                             }
                         )
@@ -140,7 +139,7 @@ struct SessionPanel: View {
                         NeedsYouRow(
                             entry: entry,
                             onOpen: {
-                                dismiss()
+                                coordinator.hidePanel()
                                 Task { @MainActor in coordinator.openWorkspace(entry.target) }
                             }
                         )
@@ -148,7 +147,7 @@ struct SessionPanel: View {
 
                     if entries.count > visibleLimit {
                         Button {
-                            dismiss()
+                            coordinator.hidePanel()
                             Task { @MainActor in coordinator.openApp() }
                         } label: {
                             Text(L10n.format("…and %@ more", entries.count - visibleLimit))
