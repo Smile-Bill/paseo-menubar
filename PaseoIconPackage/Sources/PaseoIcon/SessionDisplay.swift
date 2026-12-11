@@ -29,7 +29,7 @@ struct SessionPanel: View {
     @Environment(\.dismiss) private var dismiss
 
     private var runningCount: Int { coordinator.model.runningSessions.count }
-    private var unreadCount: Int { coordinator.model.unreadCompletionCount }
+    private var needsYouCount: Int { coordinator.model.needsYouCount }
     private var currentSessionID: String? {
         coordinator.sessionDisplayMode == .counts ? nil : coordinator.menuBarDisplay.currentSessionID
     }
@@ -39,20 +39,20 @@ struct SessionPanel: View {
             // Summary badges mirroring the menu bar iconography.
             HStack(spacing: 8) {
                 SummaryBadge(
+                    label: L10n.text("Needs you"),
+                    count: needsYouCount,
+                    activeTint: .red
+                ) {
+                    Image(systemName: needsYouCount > 0 ? "bell.fill" : "bell")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+
+                SummaryBadge(
                     label: L10n.text("Running"),
                     count: runningCount,
                     activeTint: .accentColor
                 ) {
                     runningGlyph
-                }
-
-                SummaryBadge(
-                    label: L10n.text("Completed unread"),
-                    count: unreadCount,
-                    activeTint: .green
-                ) {
-                    Image(systemName: unreadCount > 0 ? "checkmark.circle.fill" : "checkmark.circle")
-                        .font(.system(size: 12, weight: .semibold))
                 }
 
                 Spacer(minLength: 0)
@@ -117,18 +117,18 @@ struct SessionPanel: View {
                     .padding(.horizontal, MenuMetrics.rowInset + MenuMetrics.outerPadding)
             }
 
-            // Completed unread conversations: shown directly so users can jump
-            // straight to finished sessions even when multiple agents share a
-            // workspace or other sections are collapsed.
-            if !coordinator.model.unreadCompletedSessions.isEmpty {
-                let unreadSessions = coordinator.model.unreadCompletedSessions
+            // The unified "Needs you" list: workspace buckets and finished
+            // sessions that want the user, already deduplicated by the model,
+            // most urgent first.
+            if !coordinator.model.needsYou.isEmpty {
+                let entries = coordinator.model.needsYou
                 let visibleLimit = 15
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "bell.fill")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.green)
-                        Text(L10n.text("Completed unread"))
+                            .foregroundStyle(.red)
+                        Text(L10n.text("Needs you"))
                             .font(MenuMetrics.hostFont.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
@@ -136,22 +136,22 @@ struct SessionPanel: View {
                     .padding(.top, coordinator.model.runningSessions.isEmpty ? 0 : 4)
                     .padding(.bottom, 1)
 
-                    ForEach(Array(unreadSessions.prefix(visibleLimit))) { session in
-                        UnreadSessionRow(
-                            session: session,
+                    ForEach(Array(entries.prefix(visibleLimit))) { entry in
+                        NeedsYouRow(
+                            entry: entry,
                             onOpen: {
                                 dismiss()
-                                Task { @MainActor in coordinator.openWorkspace(session.target) }
+                                Task { @MainActor in coordinator.openWorkspace(entry.target) }
                             }
                         )
                     }
 
-                    if unreadSessions.count > visibleLimit {
+                    if entries.count > visibleLimit {
                         Button {
                             dismiss()
                             Task { @MainActor in coordinator.openApp() }
                         } label: {
-                            Text(L10n.format("…and %@ more", unreadSessions.count - visibleLimit))
+                            Text(L10n.format("…and %@ more", entries.count - visibleLimit))
                                 .font(MenuMetrics.hostFont)
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, MenuMetrics.rowInset + MenuMetrics.outerPadding)
@@ -291,32 +291,57 @@ private struct RunningSessionRow: View {
     }
 }
 
-private struct UnreadSessionRow: View {
-    let session: TrayCompletedSession
+/// One row of the "Needs you" list. The kind glyph says what is being asked:
+/// a hand for input, a cross for a failure, a green check for a finished
+/// conversation — the same marks the Paseo sidebar uses for the states these
+/// rows were gathered from.
+private struct NeedsYouRow: View {
+    let entry: TrayNeedsYouEntry
     let onOpen: () -> Void
     @State private var hovering = false
 
     private var subtitleSuffix: String? {
         var parts: [String] = []
-        if let workspace = session.workspaceName, !workspace.isEmpty, workspace != session.title {
+        if let workspace = entry.workspaceName, !workspace.isEmpty, workspace != entry.title {
             parts.append(workspace)
         }
-        if let host = session.target.hostLabel, !host.isEmpty {
+        if let host = entry.target.hostLabel, !host.isEmpty {
             parts.append(host)
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    @ViewBuilder
+    private var kindGlyph: some View {
+        switch entry.kind {
+        case .needsInput, .failed:
+            // The tray's own glyph for the bucket, so the row and the icon
+            // that sent you here name the state the same way.
+            if let image = try? TrayIcons.image(for: entry.kind == .needsInput ? .needsInput : .failed) {
+                Image(nsImage: image)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 12, height: 12)
+            } else {
+                Image(systemName: entry.kind == .needsInput ? "hand.raised.fill" : "xmark.octagon.fill")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+        case .finished:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+        }
+    }
+
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                kindGlyph
                     .foregroundStyle(hovering
                         ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor))
-                        : AnyShapeStyle(Color.green))
+                        : AnyShapeStyle(glyphColor))
 
-                Text(session.title)
+                Text(entry.title)
                     .font(MenuMetrics.font)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -339,7 +364,8 @@ private struct UnreadSessionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(subtitleSuffix.map { "\(session.title)\n\($0)" } ?? session.title)
+        .accessibilityLabel("\(L10n.text(kindAccessibilityKey)): \(entry.title)")
+        .help(subtitleSuffix.map { "\(entry.title)\n\($0)" } ?? entry.title)
         .foregroundStyle(hovering ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor)) : AnyShapeStyle(.primary))
         .background(
             RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius)
@@ -347,5 +373,17 @@ private struct UnreadSessionRow: View {
         )
         .padding(.horizontal, MenuMetrics.outerPadding)
         .onHover { hovering = $0 }
+    }
+
+    private var glyphColor: Color {
+        entry.kind == .finished ? .green : .primary
+    }
+
+    private var kindAccessibilityKey: String {
+        switch entry.kind {
+        case .needsInput: "Needs input"
+        case .failed: "Failed"
+        case .finished: "Ready to review"
+        }
     }
 }

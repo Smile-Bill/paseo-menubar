@@ -145,7 +145,11 @@ public enum MenuModel {
             separator()
         }
 
-        if model.sections.isEmpty, model.unknownStates.isEmpty {
+        // The workspace rows below the session panel are Done-only now: the
+        // running sessions and the "Needs you" list live in the panel. An
+        // empty menu here is empty only when every one of those is empty too.
+        if model.sections.isEmpty, model.unknownStates.isEmpty,
+           model.runningSessions.isEmpty, model.needsYou.isEmpty {
             note(L10n.text("No workspaces"))
         } else {
             // A rule between sections, not before the first: AppKit draws a

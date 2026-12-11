@@ -21,7 +21,9 @@ struct MenuModelTests {
         truncatedHosts: [String] = [],
         agentIndexTruncatedHosts: [String] = [],
         configError: String? = nil,
-        unknownStates: [String: Int] = [:]
+        unknownStates: [String: Int] = [:],
+        runningSessions: [TrayRunningSession] = [],
+        needsYou: [TrayNeedsYouEntry] = []
     ) -> TrayViewModel {
         TrayViewModel(
             icon: .done,
@@ -31,7 +33,9 @@ struct MenuModelTests {
             truncatedHosts: truncatedHosts,
             agentIndexTruncatedHosts: agentIndexTruncatedHosts,
             configError: configError,
-            unknownStates: unknownStates
+            unknownStates: unknownStates,
+            runningSessions: runningSessions,
+            needsYou: needsYou
         )
     }
 
@@ -68,6 +72,17 @@ struct MenuModelTests {
     @Test("shows an explicit empty state")
     func emptyState() {
         #expect(notes(build(model())).contains("No workspaces"))
+    }
+
+    @Test("does not claim an empty fleet while sessions or needs-you entries exist")
+    func busyFleetIsNotEmpty() {
+        // The workspace rows below the session panel are Done-only; a menu
+        // with no Done workspaces is still a busy tray when the panel above
+        // holds anything. Saying "No workspaces" there would be a lie.
+        let running = TrayRunningSession(target: row(), title: "fix-login")
+        let finished = TrayNeedsYouEntry(target: row(), kind: .finished, title: "fix-login")
+        #expect(!notes(build(model(runningSessions: [running]))).contains("No workspaces"))
+        #expect(!notes(build(model(needsYou: [finished]))).contains("No workspaces"))
     }
 
     @Test("labels sections with Paseo's own words")

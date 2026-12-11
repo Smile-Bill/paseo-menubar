@@ -21,16 +21,17 @@ struct TrayViewModelTests {
 
         let initially = build([Fixture.host([workspace], agents: [running, second, archived]), offline])
         #expect(initially.runningSessions.map(\.title) == ["a", "b"])
-        #expect(initially.unreadCompletionCount == 0)
+        #expect(initially.needsYouCount == 0)
         #expect(initially.sessionCountsIncomplete)
 
         let completed = build([Fixture.host([workspace], agents: [running, finished])])
         #expect(completed.runningSessions.map(\.target.agentId) == ["a"])
-        #expect(completed.unreadCompletionCount == 1)
+        #expect(completed.needsYouCount == 1)
+        #expect(completed.needsYou.first?.kind == .finished)
         #expect(!completed.sessionCountsIncomplete)
 
         let read = build([Fixture.host([workspace], agents: [running, acknowledged])])
-        #expect(read.unreadCompletionCount == 0)
+        #expect(read.needsYouCount == 0)
     }
 
     @Test("shows the Paseo mark when there are no workspaces at all")
@@ -107,15 +108,20 @@ struct TrayViewModelTests {
         #expect(!TrayViewModel.empty.needsAttention)
     }
 
-    @Test("keeps the counted buckets at the head of the section order, which is what makes the icon rule true")
-    func countedBucketsLeadSectionOrder() {
-        // `needsAttention` asks whether the icon's bucket is a counted one, and
-        // that is the same question as "is the count above zero" only because
-        // the counted buckets are the first three in section order. Reorder
-        // `sectionOrder` and the icon would stop going red for a fleet that
-        // needs the user, with nothing else to notice.
-        let leading = TrayViewModelBuilder.sectionOrder.prefix(TrayViewModelBuilder.countedBuckets.count)
-        #expect(Set(leading) == TrayViewModelBuilder.countedBuckets)
+    @Test("paints the icon with the bucket of the most urgent needs-you kind")
+    func iconFollowsNeedsYouRanking() {
+        // The icon rule no longer walks the section order: it is the first
+        // entry's kind mapped straight onto its bucket. A missing mapping
+        // would drop the icon to `running` or `done` while the list still
+        // asks for the user, so every kind must map.
+        for kind in TrayNeedsYouKind.allCases {
+            let bucket = try #require(TrayViewModelBuilder.iconBucket[kind])
+            let workspace = Fixture.workspace(
+                "w1",
+                status: kind == .needsInput ? "needs_input" : kind == .failed ? "failed" : "attention"
+            )
+            #expect(build([Fixture.host([workspace])]).icon == bucket)
+        }
     }
 
     @Test("does not ask for a red icon for a bucket this build does not know, or a host it cannot vouch for")
@@ -127,11 +133,12 @@ struct TrayViewModelTests {
         #expect(!build([Fixture.host([Fixture.workspace("w1", status: "needs_input")], status: .disconnected)]).needsAttention)
     }
 
-    @Test("orders sections the way the Paseo sidebar does")
-    func sectionOrder() {
-        // All five buckets, supplied in an order matching none of them, so
-        // every position is pinned. A section order that drifts from the
-        // sidebar's defeats the whole point of listing workspaces.
+    @Test("ranks the needs-you list by urgency and leaves Done the only section")
+    func needsYouRanking() {
+        // All five buckets, supplied in an order matching none of the ranking,
+        // so every position is pinned. The three "needs you" states arrive
+        // from the workspace buckets; the finished kind outranks nothing here
+        // because a ranked list, not a section order, is what now decides.
         let model = build([Fixture.host([
             Fixture.workspace("e", status: "done"),
             Fixture.workspace("d", status: "running"),
@@ -139,16 +146,24 @@ struct TrayViewModelTests {
             Fixture.workspace("b", status: "failed"),
             Fixture.workspace("a", status: "needs_input"),
         ])])
-        #expect(model.sections.map(\.bucket) == [.needsInput, .failed, .attention, .running, .done])
+        #expect(model.needsYou.map(\.kind) == [.needsInput, .failed, .finished])
+        #expect(model.needsYou.map(\.target.workspaceId) == ["a", "b", "c"])
+        #expect(model.sections.map(\.bucket) == [.done])
+        // The running workspace has no agent row to carry it, so it stands in
+        // the running list under its own name.
+        #expect(model.runningSessions.map(\.title) == ["d"])
+        #expect(model.icon == .needsInput)
+        #expect(model.count == 3)
     }
 
-    @Test("omits sections with no workspaces in them")
-    func omitsEmptySections() {
+    @Test("leaves Done as the only workspace section")
+    func onlyDoneSection() {
         let model = build([Fixture.host([
             Fixture.workspace("a", status: "needs_input"),
             Fixture.workspace("e", status: "done"),
         ])])
-        #expect(model.sections.map(\.bucket) == [.needsInput, .done])
+        #expect(model.sections.map(\.bucket) == [.done])
+        #expect(model.needsYouCount == 1)
     }
 
     @Test("takes the bucket from the daemon rather than deriving one")
@@ -156,8 +171,9 @@ struct TrayViewModelTests {
         // The workspace's own agent is idle and wants nothing; the daemon
         // still says `needs_input`, and the daemon wins.
         let model = build([Fixture.host([Fixture.workspace("w1", status: "needs_input")], agents: [Fixture.agent("a1")])])
-        #expect(model.sections.map(\.bucket) == [.needsInput])
-        #expect(model.count == 1)
+        #expect(model.needsYouCount == 1)
+        #expect(model.needsYou.first?.kind == .needsInput)
+        #expect(model.sections.isEmpty)
     }
 
     @Test("names a bucket this build has never heard of, rather than guessing or dropping it")
@@ -172,7 +188,7 @@ struct TrayViewModelTests {
             Fixture.workspace("w1", status: "brand_new_bucket"),
             Fixture.workspace("w2", status: "needs_input"),
         ])])
-        #expect(model.sections.map(\.bucket) == [.needsInput])
+        #expect(model.needsYouCount == 1)
         #expect(model.count == 1)
         #expect(model.unknownStates == ["brand_new_bucket": 1])
     }
@@ -237,15 +253,21 @@ struct TrayViewModelTests {
         #expect(multiple.sections.first?.rows.first?.hostLabel == "laptop")
     }
 
-    @Test("caps rows in a section at 15 and reports the overflow")
+    @Test("caps section rows at 15 and reports the overflow, but never caps the needs-you count")
     func sectionCap() throws {
-        let many = (0..<18).map { Fixture.workspace("w\($0)", status: "needs_input") }
-        let model = build([Fixture.host(many)])
-        let section = try #require(model.sections.first { $0.bucket == .needsInput })
+        let manyDone = (0..<18).map { Fixture.workspace("w\($0)") }
+        let doneModel = build([Fixture.host(manyDone)])
+        let section = try #require(doneModel.sections.first)
         #expect(section.rows.count == 15)
         #expect(section.overflow == 3)
-        // The count is the whole bucket, not the visible slice.
-        #expect(model.count == 18)
+        #expect(doneModel.count == 0)
+
+        // The needs-you list is unbounded here; the panel shows the first
+        // fifteen and names the remainder, so the count is the whole story.
+        let manyNeeding = (0..<18).map { Fixture.workspace("w\($0)", status: "needs_input") }
+        let needingModel = build([Fixture.host(manyNeeding)])
+        #expect(needingModel.needsYouCount == 18)
+        #expect(needingModel.count == 18)
     }
 
     @Test("names hosts whose workspace list was capped so the rows are never a silent subset")
@@ -530,4 +552,106 @@ struct TrayViewModelClickTargetTests {
         #expect(left.id != right.id)
     }
 
+}
+
+/// The unified "Needs you" list: where the workspace buckets and the finished
+/// sessions meet, deduplicate, and rank.
+struct TrayNeedsYouTests {
+    private func build(_ hosts: [HostSnapshot]) -> TrayViewModel {
+        TrayViewModelBuilder.build(hosts: hosts)
+    }
+
+    @Test("merges a finished session and its workspace's attention bucket into one entry")
+    func deduplicatesFinishedAndAttention() {
+        // The workspace says ready-to-review and its agent says finished and
+        // unread. Two rows for one fact is the duplication this list exists
+        // to remove; the session entry wins because it is the deeper link —
+        // the only one whose click clears the unread flag.
+        let workspace = Fixture.workspace("w1", status: "attention")
+        let agent = Fixture.agent("a1", requiresAttention: true, attentionReason: "finished")
+        let model = build([Fixture.host([workspace], agents: [agent])])
+
+        #expect(model.needsYou.count == 1)
+        let entry = try #require(model.needsYou.first)
+        #expect(entry.kind == .finished)
+        #expect(entry.target.agentId == "a1")
+        #expect(entry.title == "a1")
+        #expect(model.count == 1)
+    }
+
+    @Test("keeps a needs-input workspace beside a finished session in the same workspace")
+    func doesNotMergeAcrossKinds() {
+        // The workspace is waiting on input while another of its sessions has
+        // finished unread. Merging these would hide the more urgent ask, so
+        // only the attention/finished pair collapses.
+        let workspace = Fixture.workspace("w1", status: "needs_input")
+        let finished = Fixture.agent("done", workspaceId: "w1", requiresAttention: true, attentionReason: "finished")
+        let model = build([Fixture.host([workspace], agents: [finished])])
+
+        #expect(model.needsYou.map(\.kind) == [.needsInput, .finished])
+        #expect(model.count == 2)
+    }
+
+    @Test("keeps a read conversation out of the list even when its workspace is ready to review")
+    func readSessionLeavesWorkspaceEntry() {
+        // The agent's conversation was opened, so the unread flag is gone —
+        // but the daemon still ranks the workspace ready-to-review. The
+        // workspace entry stands, carrying the workspace's own name.
+        let workspace = Fixture.workspace("w1", name: "fix-login", status: "attention")
+        let acknowledged = Fixture.agent("a1", requiresAttention: false, attentionReason: "finished")
+        let model = build([Fixture.host([workspace], agents: [acknowledged])])
+
+        #expect(model.needsYou.count == 1)
+        #expect(model.needsYou.first?.title == "fix-login")
+    }
+
+    @Test("ranks needs-input above failed above finished, then newest first")
+    func rankingWithinKind() {
+        let model = build([Fixture.host([
+            Fixture.workspace("c1", status: "attention", activityAt: "2026-08-16T05:00:00.000Z"),
+            Fixture.workspace("b1", status: "failed"),
+            Fixture.workspace("a1", status: "needs_input"),
+            Fixture.workspace("c2", status: "attention", activityAt: "2026-08-16T06:00:00.000Z"),
+        ])])
+        #expect(model.needsYou.map(\.target.workspaceId) == ["a1", "b1", "c2", "c1"])
+    }
+
+    @Test("leaves a disconnected host's entries out entirely")
+    func disconnectedHostExcluded() {
+        let host = Fixture.host([Fixture.workspace("w1", status: "needs_input")], status: .disconnected)
+        #expect(build([host]).needsYou.isEmpty)
+    }
+
+    @Test("ignores an archived finished agent")
+    func archivedAgentExcluded() {
+        let agent = Fixture.agent("gone", requiresAttention: true, attentionReason: "finished", archivedAt: "2026-08-16T00:00:00Z")
+        #expect(build([Fixture.host([Fixture.workspace("w1")], agents: [agent])]).needsYou.isEmpty)
+    }
+
+    @Test("a finished entry carries its workspace name for the subtitle")
+    func carriesWorkspaceName() {
+        let agent = Fixture.agent("a1", workspaceId: "w1", requiresAttention: true, attentionReason: "finished")
+        let model = build([Fixture.host([Fixture.workspace("w1", name: "fix-login")], agents: [agent])])
+        #expect(model.needsYou.first?.workspaceName == "fix-login")
+    }
+
+    @Test("a running workspace without a visible agent joins the running list under its own name")
+    func runningWorkspaceFallback() {
+        // The workspace's agent rows fell off a capped page. Dropping the
+        // workspace would make a busy fleet read as idle, so the workspace
+        // itself stands in; the deep link still opens it.
+        let model = build([Fixture.host([Fixture.workspace("w1", name: "fix-login", status: "running")])])
+        #expect(model.runningSessions.map(\.title) == ["fix-login"])
+        #expect(model.runningSessions.first?.target.agentId == nil)
+        #expect(model.icon == .running)
+    }
+
+    @Test("does not duplicate a running workspace that already has a session entry")
+    func runningWorkspaceNoDuplicate() {
+        let workspace = Fixture.workspace("w1", name: "fix-login", status: "running")
+        let agent = Fixture.agent("a1", workspaceId: "w1", status: "running")
+        let model = build([Fixture.host([workspace], agents: [agent])])
+        #expect(model.runningSessions.count == 1)
+        #expect(model.runningSessions.first?.target.agentId == "a1")
+    }
 }

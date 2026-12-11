@@ -59,7 +59,7 @@ struct MenuContent: View {
             items: items,
             displayMode: coordinator.sessionDisplayMode,
             runningCount: coordinator.model.runningSessions.count,
-            unreadCount: coordinator.model.unreadCompletedSessions.count,
+            needsYouCount: coordinator.model.needsYouCount,
             runningLiveFlags: coordinator.model.runningSessions.map {
                 if let live = $0.liveActivity, !live.isEmpty, live != $0.title { return true }
                 return false
@@ -323,7 +323,7 @@ struct PanelResizeTrigger: Equatable {
     let items: [MenuItem]
     let displayMode: SessionDisplayMode
     let runningCount: Int
-    let unreadCount: Int
+    let needsYouCount: Int
     let runningLiveFlags: [Bool]
 }
 

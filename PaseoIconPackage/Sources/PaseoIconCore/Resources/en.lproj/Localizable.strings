@@ -26,8 +26,8 @@
 "Close" = "Close";
 "Collapsed" = "Collapsed";
 "Compacting context…" = "Compacting context…";
-"Completed unread" = "Completed unread";
-"Completed unread: %@" = "Completed unread: %@";
+"Needs you" = "Needs you";
+"Needs you: %@, running: %@" = "Needs you: %@, running: %@";
 "Configuration error" = "Configuration error";
 "Could not open the Paseo app's storage at %@: %@" = "Could not open the Paseo app's storage at %@: %@";
 "Could not read %@ of %@ LevelDB file(s) in %@" = "Could not read %@ of %@ LevelDB file(s) in %@";
@@ -83,7 +83,6 @@
 "Running command" = "Running command";
 "Running subagent" = "Running subagent";
 "Running: %@" = "Running: %@";
-"Running: %@, completed unread: %@" = "Running: %@, completed unread: %@";
 "Save a password in your Keychain for %@. Remove it to use the password saved in Paseo." = "Save a password in your Keychain for %@. Remove it to use the password saved in Paseo.";
 "Save and Retry" = "Save and Retry";
 "Searching" = "Searching";

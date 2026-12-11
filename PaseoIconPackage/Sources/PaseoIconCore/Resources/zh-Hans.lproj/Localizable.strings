@@ -26,8 +26,8 @@
 "Close" = "关闭";
 "Collapsed" = "已折叠";
 "Compacting context…" = "正在压缩上下文…";
-"Completed unread" = "完成未读";
-"Completed unread: %@" = "完成未读：%@";
+"Needs you" = "需要你";
+"Needs you: %@, running: %@" = "需要你：%1$@，运行中：%2$@";
 "Configuration error" = "配置错误";
 "Could not open the Paseo app's storage at %@: %@" = "无法打开 Paseo 的存储目录 %1$@：%2$@";
 "Could not read %@ of %@ LevelDB file(s) in %@" = "无法读取 %3$@ 中的 %1$@/%2$@ 个 LevelDB 文件";
@@ -83,7 +83,6 @@
 "Running command" = "正在运行命令";
 "Running subagent" = "正在运行子代理";
 "Running: %@" = "运行中：%@";
-"Running: %@, completed unread: %@" = "运行中：%1$@，完成未读：%2$@";
 "Save a password in your Keychain for %@. Remove it to use the password saved in Paseo." = "将 %@ 的密码保存到钥匙串。移除后将使用 Paseo 中保存的密码。";
 "Save and Retry" = "保存并重试";
 "Searching" = "正在搜索";

@@ -56,20 +56,47 @@ public struct TrayRunningSession: Equatable, Sendable, Identifiable {
     public var id: String { "\(target.hostId.count):\(target.hostId)\(target.agentId ?? "")" }
 }
 
-public struct TrayCompletedSession: Equatable, Sendable, Identifiable {
+/// Why a row sits in the unified "Needs you" list. The raw states come from
+/// two different surfaces — the daemon's workspace buckets and the agent's
+/// own attention flag — but they ask the user for the same three things, and
+/// the list is ordered by this ranking: a workspace waiting on your input
+/// outranks one that blew up, and both outrank one that merely finished.
+public enum TrayNeedsYouKind: Int, CaseIterable, Comparable, Sendable {
+    case needsInput = 0
+    case failed = 1
+    case finished = 2
+
+    public static func < (lhs: TrayNeedsYouKind, rhs: TrayNeedsYouKind) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// One row of the unified "Needs you" list: a workspace bucket entry or a
+/// finished-but-unread session, already deduplicated by the builder so the
+/// same fact never appears twice.
+public struct TrayNeedsYouEntry: Equatable, Sendable, Identifiable {
     public let target: TrayWorkspaceRow
+    public let kind: TrayNeedsYouKind
     public let title: String
+    /// The workspace's own name, when it differs from the title.
     public let workspaceName: String?
     public let updatedAt: String
 
-    public init(target: TrayWorkspaceRow, title: String, workspaceName: String? = nil, updatedAt: String = "") {
+    public init(
+        target: TrayWorkspaceRow,
+        kind: TrayNeedsYouKind,
+        title: String,
+        workspaceName: String? = nil,
+        updatedAt: String = ""
+    ) {
         self.target = target
+        self.kind = kind
         self.title = title
         self.workspaceName = workspaceName
         self.updatedAt = updatedAt
     }
 
-    public var id: String { "\(target.hostId.count):\(target.hostId)\(target.agentId ?? "")" }
+    /// Session entries are the agent they open; workspace entries are the
+    /// workspace they open when it has no agent to name.
+    public var id: String { "\(target.hostId.count):\(target.hostId)\(target.agentId ?? target.workspaceId)" }
 }
 
 public struct TrayMenuSection: Equatable, Sendable, Identifiable {
@@ -92,8 +119,11 @@ public struct TrayHostStatus: Equatable, Sendable, Identifiable {
 public struct TrayViewModel: Equatable, Sendable {
     public let icon: TrayIconState
     public let runningSessions: [TrayRunningSession]
-    public let unreadCompletedSessions: [TrayCompletedSession]
-    public let unreadCompletionCount: Int
+    /// The unified list: workspace buckets that need the user plus
+    /// finished-but-unread sessions, deduplicated and ranked by urgency.
+    public let needsYou: [TrayNeedsYouEntry]
+
+    public var needsYouCount: Int { needsYou.count }
 
     public var sessionCountsIncomplete: Bool {
         configError != nil || !agentIndexTruncatedHosts.isEmpty ||
@@ -118,13 +148,10 @@ public struct TrayViewModel: Equatable, Sendable {
     /// they belong in; that decision lives in the daemon.
     public let unknownStates: [String: Int]
 
-    /// True when at least one workspace sits in a bucket that needs the user:
-    /// the same three buckets `count` is drawn from. The menu bar item draws
-    /// itself red on this, so the rule lives here rather than in the label,
-    /// where no test could reach it. `icon` is the first non-empty bucket in
-    /// section order and the three counted buckets lead that order, so this
-    /// says the same thing `count > 0` does, in the icon's own terms.
-    public var needsAttention: Bool { TrayViewModelBuilder.countedBuckets.contains(icon) }
+    /// True when at least one entry sits in the "Needs you" list — the same
+    /// fact `count` states. The menu bar item draws itself red on this, so the
+    /// rule lives here rather than in the label, where no test could reach it.
+    public var needsAttention: Bool { !needsYou.isEmpty }
 
     init(
         icon: TrayIconState,
@@ -136,13 +163,11 @@ public struct TrayViewModel: Equatable, Sendable {
         configError: String?,
         unknownStates: [String: Int] = [:],
         runningSessions: [TrayRunningSession] = [],
-        unreadCompletedSessions: [TrayCompletedSession] = [],
-        unreadCompletionCount: Int? = nil
+        needsYou: [TrayNeedsYouEntry] = []
     ) {
         self.icon = icon
         self.runningSessions = runningSessions
-        self.unreadCompletedSessions = unreadCompletedSessions
-        self.unreadCompletionCount = unreadCompletionCount ?? unreadCompletedSessions.count
+        self.needsYou = needsYou
         self.count = count
         self.sections = sections
         self.hostStatuses = hostStatuses
@@ -184,9 +209,16 @@ public enum TrayViewModelBuilder {
         .done: "done",
     ]
 
-    /// The buckets the icon's count is drawn from. `done` is excluded: it is
-    /// the resting state, so counting it would badge every quiet workspace.
-    static let countedBuckets: Set<WorkspaceStateBucket> = [.needsInput, .failed, .attention]
+    /// The bucket each "Needs you" kind paints the icon with. Parallel to the
+    /// kind ranking, so the icon is the first kind's bucket, in the same order
+    /// the list itself sorts by. `done` is never one of them: it is the
+    /// resting state, and `running` is reached only when nothing needs the
+    /// user at all.
+    static let iconBucket: [TrayNeedsYouKind: WorkspaceStateBucket] = [
+        .needsInput: .needsInput,
+        .failed: .failed,
+        .finished: .attention,
+    ]
 
     /// Rows in a section cap here; the rest become an explicit overflow row.
     static let sectionRowCap = 15
@@ -197,54 +229,57 @@ public enum TrayViewModelBuilder {
         // they never reach the icon, the count, or the menu.
         let live = hosts.filter { $0.status == .connected }
 
-        var rowsByBucket: [WorkspaceStateBucket: [TrayWorkspaceRow]] = [:]
+        var doneRows: [TrayWorkspaceRow] = []
         var unknownStates: [String: Int] = [:]
-        var counted = 0
         var running: [TrayRunningSession] = []
-        var unreadCompleted: [TrayCompletedSession] = []
+        var needsYou: [TrayNeedsYouEntry] = []
 
         for host in live {
             let agents = agentsByWorkspace(host.agents)
             let hostName = resolveHostName(host)
             let workspaces = Dictionary(host.workspaces.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+
+            // Pass one: the agents. Their lifecycle and unread flags are the
+            // session truth the workspace buckets can only point at.
+            var runningWorkspaces = Set<String>()
+            var finishedWorkspaces = Set<String>()
             for agent in host.agents where agent.archivedAt == nil {
                 let workspace = agent.workspaceId.flatMap { workspaces[$0] }
                 guard workspace?.archivingAt == nil else { continue }
-                if agent.status == "running" {
-                    let title = agent.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let label = title.flatMap { $0.isEmpty ? nil : $0 } ?? workspace?.name ?? L10n.text("Untitled session")
-                    let target = TrayWorkspaceRow(
+                let title = agent.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let label = title.flatMap { $0.isEmpty ? nil : $0 } ?? workspace?.name ?? L10n.text("Untitled session")
+                func target() -> TrayWorkspaceRow {
+                    TrayWorkspaceRow(
                         hostId: host.hostId, serverId: host.serverId, workspaceId: agent.workspaceId ?? "",
                         agentId: agent.id, label: label, projectName: workspace?.projectDisplayName ?? "",
                         hostLabel: showHostLabel ? hostName : nil
                     )
+                }
+                if agent.status == "running" {
+                    if let workspaceId = agent.workspaceId { runningWorkspaces.insert(workspaceId) }
                     running.append(TrayRunningSession(
-                        target: target,
+                        target: target(),
                         title: label,
                         liveActivity: host.agentLiveActivities[agent.id]
                     ))
                 } else if agent.status == "idle", agent.requiresAttention == true, agent.attentionReason == "finished" {
-                    let title = agent.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let label = title.flatMap { $0.isEmpty ? nil : $0 } ?? workspace?.name ?? L10n.text("Untitled session")
-                    let target = TrayWorkspaceRow(
-                        hostId: host.hostId, serverId: host.serverId, workspaceId: agent.workspaceId ?? "",
-                        agentId: agent.id, label: label, projectName: workspace?.projectDisplayName ?? "",
-                        hostLabel: showHostLabel ? hostName : nil
-                    )
-                    unreadCompleted.append(TrayCompletedSession(
-                        target: target,
+                    if let workspaceId = agent.workspaceId { finishedWorkspaces.insert(workspaceId) }
+                    needsYou.append(TrayNeedsYouEntry(
+                        target: target(),
+                        kind: .finished,
                         title: label,
                         workspaceName: workspace?.name,
                         updatedAt: agent.updatedAt
                     ))
                 }
             }
+
+            // Pass two: the workspaces. `status` is the daemon's own bucket.
+            // Nothing here recomputes it: the sidebar renders the same field,
+            // and a second derivation is a second answer. A bucket this build
+            // does not know is dropped rather than guessed at.
             for workspace in host.workspaces {
                 guard workspace.archivingAt == nil else { continue }
-                // `status` is the daemon's own bucket. Nothing here recomputes
-                // it: the sidebar renders the same field, and a second
-                // derivation is a second answer. A bucket this build does not
-                // know is dropped rather than guessed at.
                 guard let bucket = workspace.bucket else {
                     // A bucket this build does not know. Counted so the menu
                     // can say so, because a silent drop turns a busy fleet into
@@ -262,24 +297,63 @@ public enum TrayViewModelBuilder {
                     projectName: workspace.projectDisplayName,
                     hostLabel: showHostLabel ? hostName : nil
                 )
-                rowsByBucket[bucket, default: []].append(row)
-                if countedBuckets.contains(bucket) { counted += 1 }
+                switch bucket {
+                case .needsInput, .failed:
+                    needsYou.append(TrayNeedsYouEntry(
+                        target: row,
+                        kind: bucket == .needsInput ? .needsInput : .failed,
+                        title: workspace.name,
+                        workspaceName: nil,
+                        updatedAt: workspace.activityAt ?? ""
+                    ))
+                case .attention:
+                    // The session list already carries this workspace's
+                    // finished conversation — the deeper of the two links,
+                    // the only one that clears the unread flag. Adding the
+                    // workspace row as well would say the same thing twice.
+                    guard !finishedWorkspaces.contains(workspace.id) else { continue }
+                    needsYou.append(TrayNeedsYouEntry(
+                        target: row,
+                        kind: .finished,
+                        title: workspace.name,
+                        workspaceName: nil,
+                        updatedAt: workspace.activityAt ?? ""
+                    ))
+                case .running:
+                    // The running list is the one place "working" appears. A
+                    // workspace whose agent rows fell off a capped page would
+                    // otherwise be invisible, so it stands in with its own
+                    // name; the workspace deep link still opens it.
+                    guard !runningWorkspaces.contains(workspace.id) else { continue }
+                    running.append(TrayRunningSession(target: row, title: workspace.name))
+                case .done:
+                    doneRows.append(row)
+                }
             }
         }
 
-        let sections = sectionOrder.compactMap { bucket -> TrayMenuSection? in
-            guard let rows = rowsByBucket[bucket], !rows.isEmpty else { return nil }
-            if rows.count <= sectionRowCap { return TrayMenuSection(bucket: bucket, rows: rows, overflow: 0) }
-            return TrayMenuSection(bucket: bucket, rows: Array(rows.prefix(sectionRowCap)), overflow: rows.count - sectionRowCap)
+        let section = doneRows.isEmpty ? nil : TrayMenuSection(
+            bucket: .done,
+            rows: Array(doneRows.prefix(sectionRowCap)),
+            overflow: max(doneRows.count - sectionRowCap, 0)
+        )
+
+        // Needs-you first by kind, then newest first, then id, so the same
+        // fleet always sorts the same way.
+        let rankedNeedsYou = needsYou.sorted {
+            if $0.kind != $1.kind { return $0.kind < $1.kind }
+            if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+            return $0.id < $1.id
         }
 
         return TrayViewModel(
-            // `sections` is already in sectionOrder and holds only non-empty
-            // buckets, so its first entry is the highest-priority one. No
-            // workspaces at all falls back to `done`, the resting state.
-            icon: sections.first?.bucket ?? .done,
-            count: counted,
-            sections: sections,
+            // The icon is the most urgent kind's bucket; with nothing needing
+            // the user it is `running` while anything still works, and `done`
+            // — the resting state — when the fleet is quiet.
+            icon: rankedNeedsYou.first.flatMap { TrayViewModelBuilder.iconBucket[$0.kind] }
+                ?? (running.isEmpty ? .done : .running),
+            count: rankedNeedsYou.count,
+            sections: section.map { [$0] } ?? [],
             hostStatuses: hosts.map { TrayHostStatus(hostId: $0.hostId, label: resolveHostName($0), status: $0.status) },
             truncatedHosts: live.filter(\.workspacesTruncated).map(resolveHostName),
             agentIndexTruncatedHosts: live.filter(\.agentsTruncated).map(resolveHostName),
@@ -288,10 +362,7 @@ public enum TrayViewModelBuilder {
             // state needs attention is exactly what this build cannot know.
             unknownStates: unknownStates,
             runningSessions: running.sorted { $0.id < $1.id },
-            unreadCompletedSessions: unreadCompleted.sorted {
-                if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
-                return $0.id < $1.id
-            }
+            needsYou: rankedNeedsYou
         )
     }
 

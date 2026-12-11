@@ -152,11 +152,11 @@ final class MenuBarDisplayState {
 
     private func updateAccessibility(session: TrayRunningSession?) {
         let summary = L10n.format(
-            "Running: %@, completed unread: %@",
-            model.runningSessions.count,
-            model.unreadCompletionCount
+            "Needs you: %@, running: %@",
+            model.needsYouCount,
+            model.runningSessions.count
         )
-        let requiresInputOrFailed = model.sections.contains { $0.bucket == .needsInput || $0.bucket == .failed }
+        let requiresInputOrFailed = model.needsYou.contains { $0.kind == .needsInput || $0.kind == .failed }
         let warnings = [
             model.sessionCountsIncomplete ? L10n.text("Session counts are incomplete") : nil,
             requiresInputOrFailed ? L10n.text("Some sessions need input or have failed") : nil
@@ -290,14 +290,14 @@ enum MenuBarRenderer {
         scrollOffset: CGFloat
     ) -> NSImage {
         let runningCount = model.runningSessions.count
-        let unreadCount = model.unreadCompletionCount
+        let needsYouCount = model.needsYouCount
         let showWarning = model.sessionCountsIncomplete ||
-            model.sections.contains { $0.bucket == .needsInput || $0.bucket == .failed }
+            model.needsYou.contains { $0.kind == .needsInput || $0.kind == .failed }
 
         let logoImage = (try? TrayIcons.image(for: .done)) ?? symbolImage("circle.dashed", size: 13, weight: .semibold)
         let runningImage = (try? TrayIcons.image(for: .running)) ?? symbolImage("bolt.fill", size: 11, weight: .semibold)
-        let unreadImage = symbolImage(
-            unreadCount > 0 ? "checkmark.circle.fill" : "checkmark.circle",
+        let needsYouImage = symbolImage(
+            needsYouCount > 0 ? "bell.fill" : "bell",
             size: unreadSymbolSize,
             weight: .semibold
         )
@@ -307,17 +307,18 @@ enum MenuBarRenderer {
         let runningAttrs = numberAttributes(active: runningCount > 0)
         let runningTextSize = runningText.size(withAttributes: runningAttrs)
 
-        let unreadText = "\(unreadCount)" as NSString
-        let unreadAttrs = numberAttributes(active: unreadCount > 0)
-        let unreadTextSize = unreadText.size(withAttributes: unreadAttrs)
+        let needsYouText = "\(needsYouCount)" as NSString
+        let needsYouAttrs = numberAttributes(active: needsYouCount > 0)
+        let needsYouTextSize = needsYouText.size(withAttributes: needsYouAttrs)
 
-        // Compute total width up front so the bitmap fits snugly.
+        // Compute total width up front so the bitmap fits snugly. Needs-you
+        // leads, the same order the panel's summary chips use.
         var totalWidth: CGFloat = 2 // leading padding
         totalWidth += logoSize
         totalWidth += 6 // gap after logo
-        totalWidth += runningIconSize + 2.5 + runningTextSize.width
+        totalWidth += needsYouImage.size.width + 2.5 + needsYouTextSize.width
         totalWidth += 6.5 // gap between counters
-        totalWidth += unreadImage.size.width + 2.5 + unreadTextSize.width
+        totalWidth += runningIconSize + 2.5 + runningTextSize.width
         if let warningImage {
             totalWidth += 5 + warningImage.size.width
         }
@@ -367,7 +368,22 @@ enum MenuBarRenderer {
             )
             x += logoSize + 6
 
-            // 2. Running counter (Paseo running sneaker + count)
+            // 2. Needs-you counter (bell + count)
+            let needsYouAlpha: CGFloat = needsYouCount > 0 ? 1.0 : inactiveAlpha
+            needsYouImage.draw(
+                in: NSRect(x: x, y: midY - needsYouImage.size.height / 2, width: needsYouImage.size.width, height: needsYouImage.size.height),
+                from: .zero,
+                operation: .sourceOver,
+                fraction: needsYouAlpha
+            )
+            x += needsYouImage.size.width + 2.5
+            needsYouText.draw(
+                at: NSPoint(x: x, y: midY - needsYouTextSize.height / 2 - 0.5),
+                withAttributes: needsYouAttrs
+            )
+            x += needsYouTextSize.width + 6.5
+
+            // 3. Running counter (Paseo running sneaker + count)
             let runAlpha: CGFloat = runningCount > 0 ? 1.0 : inactiveAlpha
             runningImage.draw(
                 in: NSRect(x: x, y: midY - runningIconSize / 2, width: runningIconSize, height: runningIconSize),
@@ -380,22 +396,7 @@ enum MenuBarRenderer {
                 at: NSPoint(x: x, y: midY - runningTextSize.height / 2 - 0.5),
                 withAttributes: runningAttrs
             )
-            x += runningTextSize.width + 6.5
-
-            // 3. Completed unread counter (checkmark circle + count)
-            let unreadAlpha: CGFloat = unreadCount > 0 ? 1.0 : inactiveAlpha
-            unreadImage.draw(
-                in: NSRect(x: x, y: midY - unreadImage.size.height / 2, width: unreadImage.size.width, height: unreadImage.size.height),
-                from: .zero,
-                operation: .sourceOver,
-                fraction: unreadAlpha
-            )
-            x += unreadImage.size.width + 2.5
-            unreadText.draw(
-                at: NSPoint(x: x, y: midY - unreadTextSize.height / 2 - 0.5),
-                withAttributes: unreadAttrs
-            )
-            x += unreadTextSize.width
+            x += runningTextSize.width
 
             // 4. Optional attention / incomplete indicator
             if let warningImage {
