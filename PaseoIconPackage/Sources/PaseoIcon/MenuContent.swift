@@ -106,6 +106,7 @@ struct MenuContent: View {
         // which is what it was taken for.
         .scrollIndicators(.hidden)
         .onPreferenceChange(ContentHeightKey.self) { height in
+            NSLog("paseo-panel: measured height %.0f (was %.0f)", height, contentHeight)
             if abs(contentHeight - height) > 0.5 {
                 contentHeight = height
             }
@@ -375,12 +376,42 @@ struct PanelResizer: NSViewRepresentable {
         // prevent. The measured value is SwiftUI's own settled reading of the
         // rows, delivered through the trigger, so no second layout pass is
         // racing it here.
+        //
+        // The shrink runs as a short settle loop rather than one shot, because
+        // the system re-fits a `MenuBarExtra` window on its own schedule and
+        // only ever grows it: a frame this applies can be replaced by the
+        // system's a tick later, and a single pass would leave the panel stuck
+        // at whatever size the two racers last agreed on. Four passes over
+        // 200ms out-live that churn; each pass only ever shrinks, so the loop
+        // converges instead of oscillating.
         Task { @MainActor in
-            guard let window = view.window else { return }
-            let target = min(trigger.measuredContentHeight, MenuMetrics.maxHeight)
-            guard let frame = Self.shrunkFrame(from: window.frame, contentHeight: target, in: window) else { return }
-            window.setFrame(frame, display: true)
+            for attempt in 0..<4 {
+                guard let window = view.window else { return }
+                let target = min(trigger.measuredContentHeight, MenuMetrics.maxHeight)
+                let shrunk = Self.shrunkFrame(from: window.frame, contentHeight: target, in: window)
+                Self.logResize(attempt: attempt, measured: trigger.measuredContentHeight, window: window.frame, target: target, result: shrunk?.height)
+                if let frame = shrunk {
+                    window.setFrame(frame, display: true)
+                }
+                if attempt < 3 {
+                    try? await Task.sleep(for: .milliseconds(66))
+                }
+            }
         }
+    }
+
+    /// Ground truth for the sizing bug, on one line per resizer pass: what
+    /// SwiftUI measured, what the window is, what the pass decided. Written to
+    /// the unified log (`log show --predicate 'eventMessage CONTAINS
+    /// "paseo-panel"'`), because three fixes reasoned from screenshots alone
+    /// have all missed; the numbers are how the next reasoning starts from
+    /// fact.
+    static func logResize(attempt: Int, measured: CGFloat, window: NSRect, target: CGFloat, result: CGFloat?) {
+        NSLog(
+            "paseo-panel: attempt=%d measured=%.0f window=%.0fx%.0f target=%.0f result=%@",
+            attempt, measured, window.width, window.height, target,
+            result.map { String(format: "%.0f", $0) } ?? "none"
+        )
     }
 
     /// The frame a panel should take to fit content of `contentHeight`, or nil
