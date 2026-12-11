@@ -31,6 +31,13 @@ public struct TrayWorkspaceRow: Equatable, Sendable, Identifiable {
     public var id: String { "\(hostId)\u{0}\(workspaceId)" }
 }
 
+public struct TrayRunningSession: Equatable, Sendable, Identifiable {
+    public let target: TrayWorkspaceRow
+    public let title: String
+
+    public var id: String { "\(target.hostId.count):\(target.hostId)\(target.agentId ?? "")" }
+}
+
 public struct TrayMenuSection: Equatable, Sendable, Identifiable {
     public let bucket: WorkspaceStateBucket
     public let rows: [TrayWorkspaceRow]
@@ -50,6 +57,13 @@ public struct TrayHostStatus: Equatable, Sendable, Identifiable {
 
 public struct TrayViewModel: Equatable, Sendable {
     public let icon: TrayIconState
+    public let runningSessions: [TrayRunningSession]
+    public let unreadCompletionCount: Int
+
+    public var sessionCountsIncomplete: Bool {
+        configError != nil || !agentIndexTruncatedHosts.isEmpty ||
+            hostStatuses.contains { $0.status != .connected }
+    }
     public let count: Int
     public let sections: [TrayMenuSection]
     public let hostStatuses: [TrayHostStatus]
@@ -85,9 +99,13 @@ public struct TrayViewModel: Equatable, Sendable {
         truncatedHosts: [String],
         agentIndexTruncatedHosts: [String],
         configError: String?,
-        unknownStates: [String: Int] = [:]
+        unknownStates: [String: Int] = [:],
+        runningSessions: [TrayRunningSession] = [],
+        unreadCompletionCount: Int = 0
     ) {
         self.icon = icon
+        self.runningSessions = runningSessions
+        self.unreadCompletionCount = unreadCompletionCount
         self.count = count
         self.sections = sections
         self.hostStatuses = hostStatuses
@@ -113,11 +131,11 @@ public enum TrayViewModelBuilder {
     public static let sectionOrder: [WorkspaceStateBucket] = [.needsInput, .failed, .attention, .running, .done]
 
     public static let sectionLabels: [WorkspaceStateBucket: String] = [
-        .needsInput: "Needs input",
-        .failed: "Failed",
-        .attention: "Ready to review",
-        .running: "Working",
-        .done: "Done",
+        .needsInput: L10n.text("Needs input"),
+        .failed: L10n.text("Failed"),
+        .attention: L10n.text("Ready to review"),
+        .running: L10n.text("Working"),
+        .done: L10n.text("Done"),
     ]
 
     /// The asset name for each bucket's icon.
@@ -145,10 +163,29 @@ public enum TrayViewModelBuilder {
         var rowsByBucket: [WorkspaceStateBucket: [TrayWorkspaceRow]] = [:]
         var unknownStates: [String: Int] = [:]
         var counted = 0
+        var running: [TrayRunningSession] = []
+        var unreadCompletions = 0
 
         for host in live {
             let agents = agentsByWorkspace(host.agents)
             let hostName = resolveHostName(host)
+            let workspaces = Dictionary(host.workspaces.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+            for agent in host.agents where agent.archivedAt == nil {
+                let workspace = agent.workspaceId.flatMap { workspaces[$0] }
+                guard workspace?.archivingAt == nil else { continue }
+                if agent.status == "running" {
+                    let title = agent.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let label = title.flatMap { $0.isEmpty ? nil : $0 } ?? workspace?.name ?? L10n.text("Untitled session")
+                    let target = TrayWorkspaceRow(
+                        hostId: host.hostId, serverId: host.serverId, workspaceId: agent.workspaceId ?? "",
+                        agentId: agent.id, label: label, projectName: workspace?.projectDisplayName ?? "",
+                        hostLabel: showHostLabel ? hostName : nil
+                    )
+                    running.append(TrayRunningSession(target: target, title: label))
+                } else if agent.status == "idle", agent.requiresAttention == true, agent.attentionReason == "finished" {
+                    unreadCompletions += 1
+                }
+            }
             for workspace in host.workspaces {
                 guard workspace.archivingAt == nil else { continue }
                 // `status` is the daemon's own bucket. Nothing here recomputes
@@ -196,7 +233,9 @@ public enum TrayViewModelBuilder {
             configError: configError,
             // Left out of `icon` and `count` on purpose: whether an unknown
             // state needs attention is exactly what this build cannot know.
-            unknownStates: unknownStates
+            unknownStates: unknownStates,
+            runningSessions: running.sorted { $0.id < $1.id },
+            unreadCompletionCount: unreadCompletions
         )
     }
 

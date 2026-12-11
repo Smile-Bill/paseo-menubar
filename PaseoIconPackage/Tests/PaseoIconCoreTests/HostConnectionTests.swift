@@ -127,6 +127,37 @@ struct HostConnectionTests {
         #expect(h.sink.events.contains(.seedWorkspaces("h1", ids: ["w1"], truncated: true)))
     }
 
+    // An agent can be removed while the remaining pages are in flight. The seed
+    // includes page two, then replays the removal so an older snapshot cannot resurrect it.
+    @Test("loads the next agent page and replays live updates")
+    func seedsAllAgentPages() async throws {
+        let h = try Harness()
+        h.openWithServerInfo()
+        await settle()
+        let first = try h.requestId(ofType: "fetch_agents_request")
+        h.transport.simulateText(DaemonWire.fetchAgentsResponse(
+            requestId: first, agents: ["a1"], hasMore: true, nextCursor: "next"
+        ))
+        await settle()
+        let second = try h.requestId(ofType: "fetch_agents_request")
+        #expect(second != first)
+        let envelope = try jsonObject(try #require(h.transport.sentText.last))
+        let message = try #require(envelope["message"] as? [String: Any])
+        let page = try #require(message["page"] as? [String: Any])
+        #expect(page["cursor"] as? String == "next")
+        #expect(message["subscribe"] == nil)
+        h.transport.simulateText(DaemonWire.agentRemove(id: "a1"))
+        h.transport.simulateText(DaemonWire.fetchAgentsResponse(requestId: second, agents: ["a2"]))
+        await settle()
+        h.transport.simulateText(DaemonWire.fetchWorkspacesResponse(
+            requestId: try h.requestId(ofType: "fetch_workspaces_request")
+        ))
+        await settle()
+        let seeded = try #require(h.sink.events.firstIndex(of: .seedAgents("h1", ids: ["a1", "a2"], truncated: false)))
+        let removed = try #require(h.sink.events.firstIndex(of: .agentUpdate("h1", .remove(agentId: "a1"))))
+        #expect(seeded < removed)
+    }
+
     @Test("leaves the hostname nil when the daemon does not report one")
     func noHostname() async throws {
         let h = try Harness()

@@ -22,6 +22,13 @@ public final class HostConnection: HostConnecting {
     private let sink: any HostSink
     private let clock: any Clock<Duration>
     private let session: DaemonSession
+    private struct Seed {
+        let id = UUID()
+        var agentUpdates: [AgentUpdate] = []
+        var workspaceUpdates: [WorkspaceUpdate] = []
+    }
+
+    private var pendingSeed: Seed?
     private var closed = false
     private var seedRetryTask: Task<Void, Never>?
     private var unsubscribeStatus: (() -> Void)?
@@ -44,11 +51,19 @@ public final class HostConnection: HostConnecting {
 
         unsubscribeAgents = session.onAgentUpdate { [weak self] update in
             guard let self else { return }
-            self.sink.applyAgentUpdate(self.entry.id, update)
+            if self.pendingSeed != nil {
+                self.pendingSeed?.agentUpdates.append(update)
+            } else {
+                self.sink.applyAgentUpdate(self.entry.id, update)
+            }
         }
         unsubscribeWorkspaces = session.onWorkspaceUpdate { [weak self] update in
             guard let self else { return }
-            self.sink.applyWorkspaceUpdate(self.entry.id, update)
+            if self.pendingSeed != nil {
+                self.pendingSeed?.workspaceUpdates.append(update)
+            } else {
+                self.sink.applyWorkspaceUpdate(self.entry.id, update)
+            }
         }
         unsubscribeStatus = session.subscribeConnectionStatus { [weak self] state in
             self?.handleStatus(state)
@@ -85,6 +100,7 @@ public final class HostConnection: HostConnecting {
     /// Closes the session and removes the host from the sink.
     public func close() {
         closed = true
+        pendingSeed = nil
         clearSeedRetry()
         unsubscribeAll()
         session.close()
@@ -103,6 +119,7 @@ public final class HostConnection: HostConnecting {
         case .connected:
             requestSeed()
         case .disconnected(let reason):
+            pendingSeed = nil
             clearSeedRetry()
             if let reason, Self.authRejectionReasons.contains(reason) {
                 sink.setStatus(entry.id, .unauthorized)
@@ -111,6 +128,7 @@ public final class HostConnection: HostConnecting {
             }
             sink.setStatus(entry.id, .disconnected)
         case .disposed:
+            pendingSeed = nil
             clearSeedRetry()
             sink.setStatus(entry.id, .disconnected)
         }
@@ -121,6 +139,7 @@ public final class HostConnection: HostConnecting {
     private func stopRetrying() {
         guard !closed else { return }
         closed = true
+        pendingSeed = nil
         clearSeedRetry()
         unsubscribeAll()
         session.close()
@@ -133,13 +152,18 @@ public final class HostConnection: HostConnecting {
     /// because the app cannot vouch for agents it never fetched.
     private func requestSeed() {
         clearSeedRetry()
+        let seed = Seed()
+        pendingSeed = seed
         // Deferred so seeding never re-enters the session from inside its own listener.
         Task { [weak self] in
-            guard let self, !self.closed, self.session.connectionState == .connected else { return }
+            guard let self, self.pendingSeed?.id == seed.id else { return }
+            defer {
+                if self.pendingSeed?.id == seed.id { self.pendingSeed = nil }
+            }
             do {
-                try await self.seed()
+                try await self.seed(id: seed.id)
             } catch {
-                guard !self.closed else { return }
+                guard self.pendingSeed?.id == seed.id else { return }
                 self.sink.setStatus(self.entry.id, .disconnected)
                 guard self.session.connectionState == .connected else { return }
                 self.seedRetryTask = Task { [weak self] in
@@ -156,25 +180,44 @@ public final class HostConnection: HostConnecting {
         }
     }
 
-    private func seed() async throws {
-        // `status_priority` ascending puts the agents that drive the icon at the
-        // front of a capped page; `updated_at` is the daemon's default tiebreaker.
-        let agents = try await session.fetchAgents(FetchAgentsOptions(
+    private func seed(id: UUID) async throws {
+        var options = FetchAgentsOptions(
             sort: [SortKey(key: "status_priority", direction: "asc"), SortKey(key: "updated_at", direction: "desc")],
             pageLimit: Self.agentPageLimit,
             subscribe: true
-        ))
-        // No secondary key: the daemon's own ordering decides the rest.
+        )
+        var page = try await session.fetchAgents(options)
+        var agents = page.entries.map(\.agent)
+        var seenCursors: Set<String> = []
+        var agentsTruncated = false
+        while page.pageInfo.hasMore {
+            guard !closed, pendingSeed?.id == id else { return }
+            guard let cursor = page.pageInfo.nextCursor, seenCursors.insert(cursor).inserted else {
+                agentsTruncated = true
+                break
+            }
+            options.cursor = cursor
+            options.subscribe = false
+            do {
+                page = try await session.fetchAgents(options)
+                agents.append(contentsOf: page.entries.map(\.agent))
+            } catch {
+                agentsTruncated = true
+                break
+            }
+        }
+
+        guard !closed, pendingSeed?.id == id else { return }
         let workspaces = try await session.fetchWorkspaces(FetchWorkspacesOptions(
             sort: [SortKey(key: "status_priority", direction: "asc")],
             pageLimit: Self.workspacePageLimit,
             subscribe: true
         ))
-        guard !closed else { return }
-        // Both lists land together, after both fetches resolved. Caps are
-        // visible, never silent: `hasMore` rides through as `truncated`.
-        sink.seedAgents(entry.id, agents.entries.map(\.agent), truncated: agents.pageInfo.hasMore)
+        guard !closed, let updates = pendingSeed, updates.id == id else { return }
+        sink.seedAgents(entry.id, agents, truncated: agentsTruncated)
         sink.seedWorkspaces(entry.id, workspaces.entries, truncated: workspaces.pageInfo.hasMore)
+        for update in updates.agentUpdates { sink.applyAgentUpdate(entry.id, update) }
+        for update in updates.workspaceUpdates { sink.applyWorkspaceUpdate(entry.id, update) }
         if let info = session.lastServerInfo {
             sink.setServerId(entry.id, info.serverId)
             sink.setHostname(entry.id, info.hostname)

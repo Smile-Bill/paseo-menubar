@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "PaseoIconPackage",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "PaseoIconCore", targets: ["PaseoIconCore"]),
@@ -20,7 +21,8 @@ let package = Package(
     targets: [
         .target(
             name: "PaseoIconCore",
-            dependencies: [.product(name: "Sodium", package: "swift-sodium")]
+            dependencies: [.product(name: "Sodium", package: "swift-sodium")],
+            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "PaseoIcon",

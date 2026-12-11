@@ -163,7 +163,7 @@ public enum FleetError: MessageError, Equatable {
 
     public var message: String {
         switch self {
-        case .duplicateId(let id): "a connection for host id \"\(id)\" already exists"
+        case .duplicateId(let id): L10n.format("a connection for host id \"%@\" already exists", id)
         }
     }
 }

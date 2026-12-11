@@ -35,17 +35,17 @@ public enum SSTableError: Error, Equatable {
 
     public var message: String {
         switch self {
-        case .tooShort: "file is too short to be an SSTable"
-        case .badMagic: "not an SSTable: bad table magic"
-        case .blockPastEnd: "block handle points past the end of the file"
-        case .checksumMismatch: "LevelDB block failed its checksum"
+        case .tooShort: L10n.text("file is too short to be an SSTable")
+        case .badMagic: L10n.text("not an SSTable: bad table magic")
+        case .blockPastEnd: L10n.text("block handle points past the end of the file")
+        case .checksumMismatch: L10n.text("LevelDB block failed its checksum")
         case .unsupportedCompression(let type):
-            "Unsupported LevelDB compression type \(type). The Paseo app's storage format changed."
-        case .blockTooShort: "block is too short"
-        case .restartArrayOverrun: "block restart array overruns the block"
-        case .sharedPrefixOverrun: "block entry shares more than it can"
-        case .missingTrailer: "internal key is missing its trailer"
-        case .corruptVarint: "block entry has a corrupt varint"
+            L10n.format("Unsupported LevelDB compression type %@. The Paseo app's storage format changed.", type)
+        case .blockTooShort: L10n.text("block is too short")
+        case .restartArrayOverrun: L10n.text("block restart array overruns the block")
+        case .sharedPrefixOverrun: L10n.text("block entry shares more than it can")
+        case .missingTrailer: L10n.text("internal key is missing its trailer")
+        case .corruptVarint: L10n.text("block entry has a corrupt varint")
         }
     }
 }

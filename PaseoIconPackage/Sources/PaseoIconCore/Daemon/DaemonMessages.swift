@@ -129,6 +129,7 @@ public enum WorkspaceUpdate: Equatable, Sendable {
 
 public struct PageInfo: Codable, Equatable, Sendable {
     public let hasMore: Bool
+    public let nextCursor: String?
 }
 
 public struct FetchAgentsResponsePayload: Decodable, Equatable, Sendable {
@@ -161,11 +162,13 @@ public struct FetchAgentsOptions: Equatable, Sendable {
     public var sort: [SortKey]
     public var pageLimit: Int
     public var subscribe: Bool
+    public var cursor: String?
 
-    public init(sort: [SortKey], pageLimit: Int, subscribe: Bool) {
+    public init(sort: [SortKey], pageLimit: Int, subscribe: Bool, cursor: String? = nil) {
         self.sort = sort
         self.pageLimit = pageLimit
         self.subscribe = subscribe
+        self.cursor = cursor
     }
 }
 
@@ -190,7 +193,10 @@ struct HelloMessage: Encodable {
 }
 
 struct FetchRequestMessage: Encodable {
-    struct Page: Encodable { let limit: Int }
+    struct Page: Encodable {
+        let limit: Int
+        let cursor: String?
+    }
     let type: String
     let requestId: String
     let sort: [SortKey]

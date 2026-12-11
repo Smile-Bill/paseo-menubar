@@ -45,8 +45,8 @@ Builds are Apple Silicon only and need macOS 14 or later. The app and the disk i
 are both signed and notarized, so Gatekeeper opens it without a right-click detour.
 
 To remove it, `brew uninstall --cask paseo-menubar` — or `--zap` instead of
-`--cask` to take its own preferences with it. Paseo Icon stores no host
-credentials of its own.
+`--cask` to take its own preferences with it. Use **Remove Saved Password** in the
+tray to delete a password you saved in Keychain.
 
 ## Requirements
 
@@ -62,10 +62,28 @@ sidebar shows, with the credentials the app already holds. Pair a host in the
 Paseo app and it appears in the menu bar within a moment; remove it there and
 it goes away.
 
+For a direct connection, expand the host summary and choose **Daemon password…**
+under the host. **Save and Retry** saves the password in macOS Keychain and
+reconnects that host. The saved password takes precedence for that host and
+endpoint. **Remove Saved Password** restores the desktop app credential.
+
 If the tray shows **No hosts yet**, the desktop app has no hosts paired. If it
 shows a configuration error naming the Paseo app, the app is not installed or
 its storage could not be read; the row opens the app, which is where every
 one of those is fixed.
+
+## Menu bar display
+
+The play and envelope counts show running sessions and completed sessions that
+Paseo still marks as unread. The menu bar display picker can show counts alone,
+cycle through every running session, or cycle through sessions selected in the
+panel. Click a session in the panel to open it in Paseo.
+
+The interface follows macOS language preferences. English and Simplified Chinese
+are bundled. To add a language, copy the English `Localizable.strings` catalog
+under `PaseoIconCore/Resources` to the new language's `.lproj` directory, translate
+the values, and add its language identifier to `CFBundleLocalizations` in
+`scripts/native-bundle.mjs`.
 
 ## Development
 

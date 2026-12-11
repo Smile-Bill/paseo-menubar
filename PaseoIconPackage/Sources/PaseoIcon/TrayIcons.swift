@@ -60,7 +60,7 @@ enum TrayIconError: MessageError {
 
     var message: String {
         switch self {
-        case .missing(let file): "Missing tray icon: \(file).png. Run `npm run icons`."
+        case .missing(let file): L10n.format("Missing tray icon: %@.png. Run `npm run icons`.", file)
         }
     }
 }

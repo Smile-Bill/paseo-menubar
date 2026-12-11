@@ -6,7 +6,7 @@ public enum FSEventsWatchError: MessageError {
 
     public var message: String {
         switch self {
-        case .couldNotStart(let dir): "Could not start watching \(dir)"
+        case .couldNotStart(let dir): L10n.format("Could not start watching %@", dir)
         }
     }
 }

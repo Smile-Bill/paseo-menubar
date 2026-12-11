@@ -37,6 +37,13 @@ Written by `HostRuntime.persistHosts` in the upstream repo
 (`packages/app/src/runtime/host-runtime.ts`); the key is defined at `REGISTRY_STORAGE_KEY`
 in the same file.
 
+### Direct connection password override
+
+Paseo Icon can store a direct connection password in macOS Keychain from the
+host's **Daemon password…** menu action. The entry is scoped to the host ID,
+address, and TLS setting. Saving or removing it reconnects that host. A saved
+entry takes precedence over the desktop registry password for that connection.
+
 ### Why this is sufficient
 
 `RelayHostConnection` carries `relayEndpoint`, `useTls`, and `daemonPublicKeyB64`;

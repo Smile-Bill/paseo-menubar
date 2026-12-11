@@ -7,9 +7,9 @@ public enum LocalStorageError: Error, Equatable {
 
     public var message: String {
         switch self {
-        case .emptyValue: "localStorage value is empty"
-        case .unknownEncodingTag(let tag): "Unknown localStorage value encoding tag \(tag)"
-        case .undecodable: "localStorage value is not valid text"
+        case .emptyValue: L10n.text("localStorage value is empty")
+        case .unknownEncodingTag(let tag): L10n.format("Unknown localStorage value encoding tag %@", tag)
+        case .undecodable: L10n.text("localStorage value is not valid text")
         }
     }
 }

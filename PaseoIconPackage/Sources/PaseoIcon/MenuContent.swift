@@ -34,6 +34,8 @@ struct MenuContent: View {
         let overflows = contentHeight > MenuMetrics.maxHeight
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                SessionPanel(coordinator: coordinator)
+                Divider().padding(.horizontal, MenuMetrics.dividerInset).padding(.vertical, 2)
                 ForEach(items) { item in
                     row(item)
                 }
@@ -51,7 +53,11 @@ struct MenuContent: View {
         .frame(width: MenuMetrics.width)
         // Collapsing a row makes the content shorter; nothing else makes the
         // panel follow it.
-        .background(PanelResizer(items: items))
+        .background(PanelResizer(trigger: PanelResizeTrigger(
+            items: items,
+            displayMode: coordinator.sessionDisplayMode,
+            runningCount: coordinator.model.runningSessions.count
+        )))
         // Two layouts, and the menu needs both.
         //
         // `fixedSize` is what keeps a short menu from opening as an empty
@@ -76,7 +82,9 @@ struct MenuContent: View {
         .frame(maxHeight: MenuMetrics.maxHeight)
         .scrollBounceBehavior(.basedOnSize)
         .onPreferenceChange(ContentHeightKey.self) { height in
-            contentHeight = height
+            if abs(contentHeight - height) > 0.5 {
+                contentHeight = height
+            }
         }
     }
 
@@ -97,13 +105,19 @@ struct MenuContent: View {
             }
 
         case .workspace(let row, let label):
-            MenuActionRow { coordinator.openWorkspace(row); dismiss() } label: { hovering in
+            MenuActionRow {
+                dismiss()
+                Task { @MainActor in coordinator.openWorkspace(row) }
+            } label: { hovering in
                 Self.workspaceText(label: label, host: MenuModel.rowHostSuffix(row), hovering: hovering)
             }
 
         case .overflow(_, let label):
             // The capped rows are only reachable in the app.
-            MenuActionRow { coordinator.openApp(); dismiss() } label: { _ in
+            MenuActionRow {
+                dismiss()
+                Task { @MainActor in coordinator.openApp() }
+            } label: { _ in
                 Text(label).font(MenuMetrics.font)
             }
 
@@ -128,7 +142,7 @@ struct MenuContent: View {
                 dismiss()
                 Task { @MainActor in coordinator.showConfigError(detail) }
             } label: { _ in
-                Text("Configuration error").font(MenuMetrics.font)
+                Text(L10n.text("Configuration error")).font(MenuMetrics.font)
             }
 
         case .hostsSummary(let label, let expanded):
@@ -146,8 +160,8 @@ struct MenuContent: View {
             }
             // The state is the row's value; the hint says what activating it
             // does. It is already a button, so it does not need to say so.
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            .accessibilityHint(expanded ? "Hides the list of hosts" : "Shows the list of hosts")
+            .accessibilityValue(expanded ? L10n.text("Expanded") : L10n.text("Collapsed"))
+            .accessibilityHint(expanded ? L10n.text("Hides the list of hosts") : L10n.text("Shows the list of hosts"))
 
         case .hostStatus(let hostId, let label, let retryable):
             if retryable {
@@ -161,9 +175,23 @@ struct MenuContent: View {
                 }
             }
 
+            if coordinator.canSetDaemonPassword(hostId) {
+                MenuActionRow {
+                    dismiss()
+                    Task { @MainActor in coordinator.editDaemonPassword(hostId) }
+                } label: { _ in
+                    Label(L10n.text("Daemon password…"), systemImage: "key")
+                        .font(MenuMetrics.font)
+                        .padding(.leading, MenuMetrics.hostIndent)
+                }
+            }
+
         case .openApp:
-            MenuActionRow { coordinator.openApp(); dismiss() } label: { _ in
-                Text("Open Paseo").font(MenuMetrics.font)
+            MenuActionRow {
+                dismiss()
+                Task { @MainActor in coordinator.openApp() }
+            } label: { _ in
+                Text(L10n.text("Open Paseo")).font(MenuMetrics.font)
             }
 
         case .loginItem(let enabled):
@@ -172,7 +200,7 @@ struct MenuContent: View {
             // none, which is the same reason the menu used one. The panel stays
             // open, because the switch is the result and there is nowhere to go.
             MenuStaticRow {
-                Toggle("Start at login", isOn: Binding(
+                Toggle(L10n.text("Start at login"), isOn: Binding(
                     get: { enabled },
                     set: { coordinator.setLoginItem($0) }
                 ))
@@ -182,7 +210,7 @@ struct MenuContent: View {
 
         case .quit:
             MenuActionRow { coordinator.quit() } label: { _ in
-                Text("Quit Paseo Icon").font(MenuMetrics.font)
+                Text(L10n.text("Quit Paseo Icon")).font(MenuMetrics.font)
             }
             .keyboardShortcut("q", modifiers: .command)
         }
@@ -265,10 +293,16 @@ enum MenuMetrics {
 ///
 /// Only shrinking is handled. Growing already works, and setting a frame
 /// SwiftUI is also setting would be two things fighting over one window.
+struct PanelResizeTrigger: Equatable {
+    let items: [MenuItem]
+    let displayMode: SessionDisplayMode
+    let runningCount: Int
+}
+
 struct PanelResizer: NSViewRepresentable {
     /// Not read. It is here so SwiftUI runs `updateNSView` whenever the rows
-    /// change, which is the only moment the panel can be wrong.
-    let items: [MenuItem]
+    /// or session controls change, which is the only moment the panel can be wrong.
+    let trigger: PanelResizeTrigger
 
     func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
 

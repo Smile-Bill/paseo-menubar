@@ -48,11 +48,11 @@ public enum MenuItem: Equatable, Sendable, Identifiable {
 
 public enum MenuModel {
     static let statusText: [HostStatus: String] = [
-        .connecting: "connecting",
-        .connected: "connected",
-        .disconnected: "disconnected",
-        .unauthorized: "authentication failed",
-        .invalid: "invalid configuration",
+        .connecting: L10n.text("connecting"),
+        .connected: L10n.text("connected"),
+        .disconnected: L10n.text("disconnected"),
+        .unauthorized: L10n.text("authentication failed"),
+        .invalid: L10n.text("invalid configuration"),
     ]
 
     /// The order the summary counts statuses in: connected first, because that
@@ -63,7 +63,7 @@ public enum MenuModel {
     /// "3 hosts connected", or "2 hosts connected, 1 disconnected".
     ///
     /// The words are `statusText`'s, the same ones the rows underneath use: a
-    /// summary that said "offline" over a row that says "disconnected" would be
+    /// summary that said "offline" over a row that says L10n.text("disconnected") would be
     /// two names for one state in one menu.
     ///
     /// Only the first group carries the noun, so the row reads as a sentence
@@ -82,12 +82,12 @@ public enum MenuModel {
             guard let count = counts[status], count > 0 else { continue }
             let text = statusText[status] ?? status.rawValue
             if parts.isEmpty {
-                parts.append("\(count) host\(count == 1 ? "" : "s") \(text)")
+                parts.append(L10n.format(count == 1 ? "%@ host %@" : "%@ hosts %@", count, text))
             } else {
-                parts.append("\(count) \(text)")
+                parts.append(L10n.format("%@ %@", count, text))
             }
         }
-        return parts.joined(separator: ", ")
+        return parts.joined(separator: L10n.text(", "))
     }
 
     /// What separates the parts of a workspace row.
@@ -137,7 +137,7 @@ public enum MenuModel {
         }
 
         if model.sections.isEmpty, model.unknownStates.isEmpty {
-            note("No workspaces")
+            note(L10n.text("No workspaces"))
         } else {
             // A rule between sections, not before the first: AppKit draws a
             // leading separator as a stray line under the menu's top edge.
@@ -146,7 +146,7 @@ public enum MenuModel {
                 items.append(.sectionHeading(bucket: section.bucket, label: TrayViewModelBuilder.sectionLabels[section.bucket] ?? section.bucket.rawValue))
                 items.append(contentsOf: section.rows.map { .workspace(row: $0, label: rowLabel($0)) })
                 if section.overflow > 0 {
-                    items.append(.overflow(bucket: section.bucket, label: "…and \(section.overflow) more"))
+                    items.append(.overflow(bucket: section.bucket, label: L10n.format("…and %@ more", section.overflow)))
                 }
             }
         }
@@ -159,22 +159,22 @@ public enum MenuModel {
         // otherwise put one row here for every workspace it sent.
         let unknown = model.unknownStates.sorted { $0.key < $1.key }
         for (status, count) in unknown.prefix(TrayViewModelBuilder.sectionRowCap) {
-            note("\(count) workspace\(count == 1 ? "" : "s") in a state this version cannot show · \(status)")
+            note(L10n.format(count == 1 ? "%@ workspace in a state this version cannot show · %@" : "%@ workspaces in a state this version cannot show · %@", count, status))
         }
         if unknown.count > TrayViewModelBuilder.sectionRowCap {
             let left = unknown.count - TrayViewModelBuilder.sectionRowCap
-            note("…and \(left) more state\(left == 1 ? "" : "s") this version cannot show")
+            note(L10n.format(left == 1 ? "…and %@ more state this version cannot show" : "…and %@ more states this version cannot show", left))
         }
 
         // The seed page has a ceiling. Reaching it means these rows are a
         // subset, and a subset presented as the whole list is a silent cap.
         for label in model.truncatedHosts {
-            note("Not all workspaces shown · \(label)")
+            note(L10n.format("Not all workspaces shown · %@", label))
         }
         // A capped agent page costs click targets rather than rows: a
         // workspace whose agents fell off the page opens in the browser.
         for label in model.agentIndexTruncatedHosts {
-            note("Not all agents loaded · \(label)")
+            note(L10n.format("Not all agents loaded · %@", label))
         }
 
         if !model.hostStatuses.isEmpty {
@@ -186,7 +186,7 @@ public enum MenuModel {
                 // the retry the only way back after fixing the password is
                 // relaunching the app.
                 let retryable = host.status == .unauthorized
-                items.append(.hostStatus(hostId: host.hostId, label: retryable ? "\(text) — retry" : text, retryable: retryable))
+                items.append(.hostStatus(hostId: host.hostId, label: retryable ? L10n.format("%@ — retry", text) : text, retryable: retryable))
             }
         }
 

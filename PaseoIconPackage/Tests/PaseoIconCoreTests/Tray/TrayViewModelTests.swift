@@ -7,6 +7,32 @@ struct TrayViewModelTests {
         TrayViewModelBuilder.build(hosts: hosts, configError: configError)
     }
 
+    // Two agents share one workspace. The counters follow agent lifecycle and unread
+    // flags individually, and neither an archived agent nor an offline host is counted.
+    @Test("counts sessions separately within a workspace")
+    func sessionCounts() {
+        let workspace = Fixture.workspace("w1", status: "running")
+        let running = Fixture.agent("a", status: "running")
+        let second = Fixture.agent("b", status: "running")
+        let finished = Fixture.agent("b", requiresAttention: true, attentionReason: "finished")
+        let acknowledged = Fixture.agent("b", requiresAttention: false, attentionReason: "finished")
+        let archived = Fixture.agent("old", status: "running", archivedAt: "2026-08-16T00:00:00Z")
+        let offline = Fixture.host(hostId: "offline", status: .disconnected, agents: [running])
+
+        let initially = build([Fixture.host([workspace], agents: [running, second, archived]), offline])
+        #expect(initially.runningSessions.map(\.title) == ["a", "b"])
+        #expect(initially.unreadCompletionCount == 0)
+        #expect(initially.sessionCountsIncomplete)
+
+        let completed = build([Fixture.host([workspace], agents: [running, finished])])
+        #expect(completed.runningSessions.map(\.target.agentId) == ["a"])
+        #expect(completed.unreadCompletionCount == 1)
+        #expect(!completed.sessionCountsIncomplete)
+
+        let read = build([Fixture.host([workspace], agents: [running, acknowledged])])
+        #expect(read.unreadCompletionCount == 0)
+    }
+
     @Test("shows the Paseo mark when there are no workspaces at all")
     func emptyFleet() {
         let model = build([Fixture.host()])

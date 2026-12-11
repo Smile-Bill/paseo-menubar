@@ -174,7 +174,7 @@ public final class DaemonSession {
             type: "fetch_agents_request",
             requestId: requestId,
             sort: options.sort,
-            page: .init(limit: options.pageLimit),
+            page: .init(limit: options.pageLimit, cursor: options.cursor),
             subscribe: options.subscribe ? EmptyObject() : nil
         )
         let payload = try await sendRequest(message, requestId: requestId, expectedType: "fetch_agents_response")
@@ -187,7 +187,7 @@ public final class DaemonSession {
             type: "fetch_workspaces_request",
             requestId: requestId,
             sort: options.sort,
-            page: .init(limit: options.pageLimit),
+            page: .init(limit: options.pageLimit, cursor: options.cursor),
             subscribe: options.subscribe ? EmptyObject() : nil
         )
         let payload = try await sendRequest(message, requestId: requestId, expectedType: "fetch_workspaces_response")

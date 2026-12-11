@@ -9,9 +9,10 @@ enum DaemonWire {
 
     static let pong = #"{"type":"pong"}"#
 
-    static func fetchAgentsResponse(requestId: String, agents: [String] = [], hasMore: Bool = false) -> String {
+    static func fetchAgentsResponse(requestId: String, agents: [String] = [], hasMore: Bool = false, nextCursor: String? = nil) -> String {
         let entries = agents.map { #"{"agent":\#(agent(id: $0))}"# }.joined(separator: ",")
-        return #"{"type":"session","message":{"type":"fetch_agents_response","payload":{"requestId":"\#(requestId)","entries":[\#(entries)],"pageInfo":{"nextCursor":null,"prevCursor":null,"hasMore":\#(hasMore)}}}}"#
+        let cursor = nextCursor.map { "\"\($0)\"" } ?? "null"
+        return #"{"type":"session","message":{"type":"fetch_agents_response","payload":{"requestId":"\#(requestId)","entries":[\#(entries)],"pageInfo":{"nextCursor":\#(cursor),"prevCursor":null,"hasMore":\#(hasMore)}}}}"#
     }
 
     static func fetchWorkspacesResponse(requestId: String, workspaces: [String] = [], hasMore: Bool = false) -> String {

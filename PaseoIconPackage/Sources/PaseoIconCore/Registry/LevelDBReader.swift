@@ -50,12 +50,12 @@ public enum LevelDBReader {
         let unsettled = result.vanishedCount > 0
         if damaged || unsettled {
             let detail = damaged
-                ? "Could not read \(result.parseSkipCount) of \(result.relevantCount) LevelDB file(s) in \(directory)"
-                : "\(directory) kept changing across \(maxScans) listings"
+                ? L10n.format("Could not read %@ of %@ LevelDB file(s) in %@", result.parseSkipCount, result.relevantCount, directory)
+                : L10n.format("%@ kept changing across %@ listings", directory, maxScans)
             guard let value else {
-                throw LevelDBReadError(message: "\(detail); the key's value could not be determined", cause: result.firstParseError)
+                throw LevelDBReadError(message: L10n.format("%@; the key's value could not be determined", detail), cause: result.firstParseError)
             }
-            return LevelDBReadResult(value: value, parseFailure: "\(detail); the host list may be out of date")
+            return LevelDBReadResult(value: value, parseFailure: L10n.format("%@; the host list may be out of date", detail))
         }
         return LevelDBReadResult(value: value, parseFailure: nil)
     }
@@ -99,7 +99,7 @@ public enum LevelDBReader {
                         result.parseSkipCount += 1
                         if result.firstParseError == nil {
                             result.firstParseError = LevelDBReadError(
-                                message: "Discarded \(log.droppedFragments) corrupt record fragment(s) in \(name)",
+                                message: L10n.format("Discarded %@ corrupt record fragment(s) in %@", log.droppedFragments, name),
                                 cause: nil
                             )
                         }

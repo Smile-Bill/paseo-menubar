@@ -5,8 +5,8 @@ public enum SnappyError: Error, Equatable {
 
     public var message: String {
         switch self {
-        case .truncated: "snappy block ended mid-token"
-        case .badOffset: "snappy copy reaches before the start of its output"
+        case .truncated: L10n.text("snappy block ended mid-token")
+        case .badOffset: L10n.text("snappy copy reaches before the start of its output")
         case .lengthMismatch(let expected, let actual):
             "snappy block declared \(expected) bytes and produced \(actual)"
         }
