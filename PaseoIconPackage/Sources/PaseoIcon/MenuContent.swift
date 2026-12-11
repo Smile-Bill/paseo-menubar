@@ -30,7 +30,14 @@ struct MenuContent: View {
     /// of the two layouts below the panel is in. Nothing reads it as a
     /// measurement, so being a point out near the boundary picks a branch that
     /// is correct either way.
-    @State private var contentHeight: CGFloat = 0
+    ///
+    /// It starts at the cap rather than at zero. Starting at zero makes the
+    /// first pass hug the content, and a fleet that overflows then opens a
+    /// window sized for all of it — which the window, a `MenuBarExtra` one
+    /// that grows and never shrinks, keeps unless the resizer drags it back.
+    /// Starting clamped means the panel never opens taller than the cap; the
+    /// first measurement corrects it from there.
+    @State private var contentHeight: CGFloat = MenuMetrics.maxHeight + 0.5
 
     var body: some View {
         let overflows = contentHeight > MenuMetrics.maxHeight
@@ -62,6 +69,7 @@ struct MenuContent: View {
                 displayMode: coordinator.sessionDisplayMode,
                 runningCount: coordinator.model.runningSessions.count,
                 needsYouCount: coordinator.model.needsYouCount,
+                measuredContentHeight: contentHeight,
                 runningLiveFlags: coordinator.model.runningSessions.map {
                     if let live = $0.liveActivity, !live.isEmpty, live != $0.title { return true }
                     return false
@@ -328,6 +336,14 @@ struct PanelResizeTrigger: Equatable {
     let displayMode: SessionDisplayMode
     let runningCount: Int
     let needsYouCount: Int
+    /// The rows' measured height, carried so a measurement that lands after
+    /// the window was resized against a stale one re-runs the shrink. The
+    /// resizer acts only while this struct changes, and layout and measurement
+    /// race: one pass can shrink against the height the rows had *before*
+    /// SwiftUI applied the new rows, and without this field nothing would run
+    /// again — the panel stayed stuck at the stale size, with its content
+    /// floating in the slack and a scrollbar where the fit should be.
+    let measuredContentHeight: CGFloat
     let runningLiveFlags: [Bool]
 }
 
