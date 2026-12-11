@@ -229,7 +229,16 @@ public enum TrayViewModelBuilder {
         // they never reach the icon, the count, or the menu.
         let live = hosts.filter { $0.status == .connected }
 
-        var doneRows: [TrayWorkspaceRow] = []
+        var doneRows: [(row: TrayWorkspaceRow, completedAt: Date?)] = []
+        let statusDateFormat = DateFormatter()
+        let fractionalStatusDateFormat = DateFormatter()
+        for formatter in [statusDateFormat, fractionalStatusDateFormat] {
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .iso8601)
+            formatter.isLenient = false
+        }
+        statusDateFormat.dateFormat = "yyyy-MM-dd'T'HH:mm:ssXXXXX"
+        fractionalStatusDateFormat.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX"
         var unknownStates: [String: Int] = [:]
         var running: [TrayRunningSession] = []
         var needsYou: [TrayNeedsYouEntry] = []
@@ -327,14 +336,27 @@ public enum TrayViewModelBuilder {
                     guard !runningWorkspaces.contains(workspace.id) else { continue }
                     running.append(TrayRunningSession(target: row, title: workspace.name))
                 case .done:
-                    doneRows.append(row)
+                    let completedAt = workspace.statusEnteredAt.flatMap { timestamp -> Date? in
+                        // Foundation accepts partial ISO fields and named time zones.
+                        guard timestamp.wholeMatch(of: /[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})/) != nil else {
+                            return nil
+                        }
+                        return fractionalStatusDateFormat.date(from: timestamp) ?? statusDateFormat.date(from: timestamp)
+                    }
+                    doneRows.append((row, completedAt))
                 }
             }
         }
 
         let section = doneRows.isEmpty ? nil : TrayMenuSection(
             bucket: .done,
-            rows: Array(doneRows.prefix(sectionRowCap)),
+            rows: doneRows.sorted {
+                switch ($0.completedAt, $1.completedAt) {
+                case (let lhs?, let rhs?): lhs > rhs
+                case (nil, _): false
+                case (_, nil): true
+                }
+            }.prefix(sectionRowCap).map(\.row),
             overflow: max(doneRows.count - sectionRowCap, 0)
         )
 

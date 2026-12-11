@@ -46,6 +46,7 @@ public struct WorkspaceDescriptor: Codable, Equatable, Sendable {
     public let status: String
     public let archivingAt: String?
     public let activityAt: String?
+    public let statusEnteredAt: String?
     public let diffStat: DiffStat?
 
     public var bucket: WorkspaceStateBucket? { WorkspaceStateBucket(rawValue: status) }
@@ -58,6 +59,7 @@ public struct WorkspaceDescriptor: Codable, Equatable, Sendable {
         status: String,
         archivingAt: String? = nil,
         activityAt: String? = nil,
+        statusEnteredAt: String? = nil,
         diffStat: DiffStat? = nil
     ) {
         self.id = id
@@ -67,6 +69,7 @@ public struct WorkspaceDescriptor: Codable, Equatable, Sendable {
         self.status = status
         self.archivingAt = archivingAt
         self.activityAt = activityAt
+        self.statusEnteredAt = statusEnteredAt
         self.diffStat = diffStat
     }
 }

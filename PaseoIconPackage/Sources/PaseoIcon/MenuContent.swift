@@ -13,12 +13,9 @@ import SwiftUI
 /// into.
 struct MenuContent: View {
     let coordinator: AppCoordinator
-
-    /// The rows' own height, reported by the rows and forwarded to the panel
-    /// controller, which sizes the window from the same number. It decides one
-    /// thing here: whether the scroll view hugs the rows or scrolls them under
-    /// the cap.
-    @State private var contentHeight: CGFloat = 0
+    @State private var scrollContentFrame: CGRect = .zero
+    @State private var heightAboveDone: CGFloat = 0
+    @State private var heightBelowDone: CGFloat = 0
 
     var body: some View {
         let items = MenuModel.build(
@@ -27,42 +24,107 @@ struct MenuContent: View {
             hostsExpanded: coordinator.hostsExpanded,
             doneExpanded: coordinator.doneExpanded
         )
-        return ScrollView {
+        let doneHeading = items.firstIndex {
+            if case .collapsibleSectionHeading(bucket: .done, label: _, count: _, expanded: true) = $0 {
+                return true
+            }
+            return false
+        }
+        let listStart = doneHeading.map { $0 + 1 } ?? items.endIndex
+        let doneItems = items[listStart...].prefix {
+            switch $0 {
+            case .workspace, .overflow(bucket: .done, label: _): true
+            default: false
+            }
+        }
+        return GeometryReader { viewport in
+            // This outer view has no overflow in the usual layout. It keeps
+            // controls reachable if the other sections alone fill the screen.
+            ScrollView {
+                menuRows(items, listStart: listStart, doneItems: doneItems, viewportHeight: viewport.size.height)
+            }
+            .scrollIndicators(.never, axes: .vertical)
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(width: MenuMetrics.width)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func menuRows(
+        _ items: [MenuItem],
+        listStart: Int,
+        doneItems: ArraySlice<MenuItem>,
+        viewportHeight: CGFloat
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 SessionPanel(coordinator: coordinator)
                 Divider().padding(.horizontal, MenuMetrics.dividerInset).padding(.vertical, 2)
+                ForEach(items[..<listStart]) { item in
+                    row(item)
+                }
+            }
+            .padding(.top, MenuMetrics.outerPadding)
+            .reportMenuHeight()
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { heightAboveDone = $0 }
+
+            if !doneItems.isEmpty {
+                let available = viewportHeight - heightAboveDone - heightBelowDone
+                doneList(doneItems)
+                    .frame(height: min(max(1, scrollContentFrame.height), max(72, available)))
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(items[doneItems.endIndex...]) { item in
+                    row(item)
+                }
+            }
+            .padding(.bottom, MenuMetrics.outerPadding)
+            .reportMenuHeight()
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { heightBelowDone = $0 }
+        }
+    }
+
+    private func doneList(_ items: ArraySlice<MenuItem>) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(items) { item in
                     row(item)
                 }
             }
-            .padding(.vertical, MenuMetrics.outerPadding)
-            // Measured inside the scroll view, where the rows are laid out at
-            // their natural height however tall the scroll view is allowed to
-            // be. Measuring the scroll view instead would make the two sizes
-            // feed each other: hug reports the content, clamp reports the cap,
-            // and the panel flips between them forever.
-            .background(GeometryReader { proxy in
-                Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
-            })
-        }
-        .frame(width: MenuMetrics.width)
-        // The window's height is this same number, applied by the panel
-        // controller — one writer, one source. The scroll view is simply told
-        // what room it has; past the cap it scrolls.
-        .frame(height: min(contentHeight, MenuMetrics.maxHeight))
-        // The window itself is clear and borderless; the material is the
-        // panel's visible surface, and the shape matches the corner radius
-        // the controller rounds the hosting layer to.
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .scrollBounceBehavior(.basedOnSize)
-        // The panel is small and a wheel scrolls it fine; a scrollbar parked
-        // down its right edge reads as a defect, which is what it was taken
-        // for.
-        .scrollIndicators(.hidden)
-        .onPreferenceChange(ContentHeightKey.self) { height in
-            if abs(contentHeight - height) > 0.5 {
-                contentHeight = height
+            .reportMenuHeight()
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .scrollView(axis: .vertical))
+            } action: { frame in
+                scrollContentFrame = frame
             }
+        }
+        // The system's persistent scroller can reserve width even with .hidden.
+        .scrollIndicators(.never, axes: .vertical)
+        .overlay(alignment: .topTrailing) {
+            GeometryReader { viewport in
+                scrollIndicator(viewportHeight: viewport.size.height)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    @ViewBuilder
+    private func scrollIndicator(viewportHeight: CGFloat) -> some View {
+        let overflow = scrollContentFrame.height - viewportHeight
+        let inset = MenuMetrics.outerPadding
+        let trackHeight = viewportHeight - 2 * inset
+        if overflow > 0.5, trackHeight > 0 {
+            let thumbHeight = min(trackHeight, max(18, trackHeight * (viewportHeight / scrollContentFrame.height)))
+            let progress = min(max(-scrollContentFrame.minY / overflow, 0), 1)
+            Capsule()
+                .fill(.primary.opacity(0.32))
+                .frame(width: 3, height: thumbHeight)
+                .padding(.trailing, 2)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .offset(y: inset + progress * (trackHeight - thumbHeight))
         }
     }
 
@@ -248,7 +310,15 @@ struct MenuContent: View {
 /// handed to the panel controller, which sizes the window with it.
 struct ContentHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value += nextValue() }
+}
+
+private extension View {
+    func reportMenuHeight() -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
+        })
+    }
 }
 
 /// The measurements every row shares. The font is the menu's own rather than

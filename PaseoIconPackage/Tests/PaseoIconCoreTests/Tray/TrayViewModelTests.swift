@@ -7,6 +7,38 @@ struct TrayViewModelTests {
         TrayViewModelBuilder.build(hosts: hosts, configError: configError)
     }
 
+    // The second host reports a newer completion after the first host fills
+    // the row cap. Activity and agent metadata timestamps do not affect Done
+    // ordering, and old daemons' undated rows follow dated completions.
+    @Test("sorts done by daemon completion across hosts before capping")
+    func doneCompletionOrder() throws {
+        let undated = (0..<14).map { Fixture.workspace("undated-\($0)") }
+        let older = Fixture.workspace("older", activityAt: "2026-12-20T00:00:00Z",
+                                      statusEnteredAt: "2026-12-11T08:00:00Z")
+        let recent = Fixture.workspace("recent", statusEnteredAt: "2026-12-11T08:00:00.123Z")
+        let latest = try JSONDecoder().decode(WorkspaceDescriptor.self, from: Data("""
+        {"id":"latest","projectId":"p1","projectDisplayName":"Paseo","name":"Latest",
+         "status":"done","statusEnteredAt":"2026-12-11T03:01:00-05:00"}
+        """.utf8))
+        let invalid = [
+            Fixture.workspace("invalid", statusEnteredAt: "unknown"),
+            Fixture.workspace("trailing-junk", statusEnteredAt: "2026-12-21T08:00:00Zgarbage"),
+            Fixture.workspace("impossible-date", statusEnteredAt: "2027-02-31T00:00:00Z"),
+            Fixture.workspace("short-hour", statusEnteredAt: "2026-12-21T8:00:00Z"),
+            Fixture.workspace("named-zone", statusEnteredAt: "2026-12-21T08:00:00GMT"),
+        ]
+        let model = build([
+            Fixture.host(undated + [older], agents: [
+                Fixture.agent("older", workspaceId: "older", updatedAt: "2026-12-21T00:00:00Z"),
+            ]),
+            Fixture.host([recent, latest] + invalid, hostId: "other"),
+        ])
+
+        let done = try #require(model.sections.first)
+        #expect(done.rows.map(\.workspaceId) == ["latest", "recent", "older"] + undated.prefix(12).map(\.id))
+        #expect(done.overflow == 7)
+    }
+
     // Two agents share one workspace. The counters follow agent lifecycle and unread
     // flags individually, and neither an archived agent nor an offline host is counted.
     @Test("counts sessions separately within a workspace")

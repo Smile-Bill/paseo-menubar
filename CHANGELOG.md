@@ -7,6 +7,40 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries describe what changed for someone running the app. Refactors, tests, and
 documentation are left to the git history.
 
+## [0.5.14] — 2026-12-11
+
+### Changed
+
+- Done workspaces are sorted by when the daemon reports that they entered
+  Done, newest first. Expanding the list requires no session-history requests.
+- Done scrolls within its own section, with an overlay indicator that leaves
+  row widths stable. The panel can still scroll if other sections fill it.
+
+### Fixed
+
+- The panel stays anchored below the menu bar as its content grows or shrinks.
+
+## [0.5.8] — 2026-12-11
+
+### Fixed
+
+- A row could reopen the panel still highlighted, though the pointer was
+  elsewhere — and not always the same row, because it was whichever row the
+  pointer last touched before the panel closed, showing wherever the rows now
+  sat. A window that is hidden is never told the pointer left, so the panel
+  now starts every open with fresh row state — and at the top of its list.
+
+## [0.5.7] — 2026-12-11
+
+### Fixed
+
+- A single click opened the panel and immediately closed it again: the close
+  path listened for the mouse button coming up, and the release of the very
+  click that opened the panel qualified — long-pressing was the only way to
+  keep it open. The panel now closes on the next press outside it (the status
+  item's own click is left to its toggle), on Escape, or when another app
+  comes forward, and a click toggles it.
+
 ## [0.5.6] — 2026-12-11
 
 ### Fixed

@@ -32,7 +32,8 @@ enum Fixture {
         projectDisplayName: String = "paseo",
         status: String = "done",
         archivingAt: String? = nil,
-        activityAt: String? = nil
+        activityAt: String? = nil,
+        statusEnteredAt: String? = nil
     ) -> WorkspaceDescriptor {
         WorkspaceDescriptor(
             id: id,
@@ -40,7 +41,8 @@ enum Fixture {
             name: name ?? id,
             status: status,
             archivingAt: archivingAt,
-            activityAt: activityAt
+            activityAt: activityAt,
+            statusEnteredAt: statusEnteredAt
         )
     }
 
