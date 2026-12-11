@@ -100,6 +100,11 @@ struct MenuContent: View {
         .frame(height: overflows ? MenuMetrics.maxHeight : nil)
         .frame(maxHeight: MenuMetrics.maxHeight)
         .scrollBounceBehavior(.basedOnSize)
+        // The panel is small and a wheel scrolls it fine; a scrollbar parked
+        // down its right edge — shown uninvited when the system is set to
+        // always show them, or by a point of overflow — reads as a defect,
+        // which is what it was taken for.
+        .scrollIndicators(.hidden)
         .onPreferenceChange(ContentHeightKey.self) { height in
             if abs(contentHeight - height) > 0.5 {
                 contentHeight = height
@@ -355,14 +360,20 @@ struct PanelResizer: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
 
     func updateNSView(_ view: NSView, context: Context) {
-        // Next turn of the main actor, and a layout pass before measuring. Both
-        // are load-bearing: when this runs, `view` is still the height of the
-        // rows that are going away, and only laying the window out brings it to
-        // the new one.
+        // The target height is the trigger's measured value, clamped to the
+        // cap — not this view's bounds. The view backs the rows, and in the
+        // overflow layout the rows lay out at their full height inside a
+        // clamped scroll view, so the bounds read 900 while the panel the
+        // user is looking at is the 560 the layout branch chose; shrinking
+        // toward 900 from a stale 930 window never closed the gap, which is
+        // exactly the floating-content-and-scrollbar state this exists to
+        // prevent. The measured value is SwiftUI's own settled reading of the
+        // rows, delivered through the trigger, so no second layout pass is
+        // racing it here.
         Task { @MainActor in
-            guard let window = view.window, let content = window.contentView else { return }
-            content.layoutSubtreeIfNeeded()
-            guard let frame = Self.shrunkFrame(from: window.frame, contentHeight: view.bounds.height, in: window) else { return }
+            guard let window = view.window else { return }
+            let target = min(trigger.measuredContentHeight, MenuMetrics.maxHeight)
+            guard let frame = Self.shrunkFrame(from: window.frame, contentHeight: target, in: window) else { return }
             window.setFrame(frame, display: true)
         }
     }
