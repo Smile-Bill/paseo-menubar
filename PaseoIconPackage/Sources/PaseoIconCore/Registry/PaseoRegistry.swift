@@ -24,10 +24,10 @@ public enum RegistryError: MessageError, Equatable {
 
     public var message: String {
         switch self {
-        case .notAnArray: "The registry record is not an array of profiles"
-        case .invalidJSON(let detail): "The registry record is not valid JSON: \(detail)"
-        case .appNotFound(let dir): "Paseo desktop app not found.\n\nLooked in:\n\(dir)"
-        case .storageUnreachable(let dir, let detail): "Could not open the Paseo app's storage at \(dir): \(detail)"
+        case .notAnArray: L10n.text("The registry record is not an array of profiles")
+        case .invalidJSON(let detail): L10n.format("The registry record is not valid JSON: %@", detail)
+        case .appNotFound(let dir): L10n.format("Paseo desktop app not found.\n\nLooked in:\n%@", dir)
+        case .storageUnreachable(let dir, let detail): L10n.format("Could not open the Paseo app's storage at %@: %@", dir, detail)
         }
     }
 }
@@ -92,21 +92,21 @@ public enum PaseoRegistry {
             do {
                 profile = try Profile(candidate)
             } catch let error as ProfileError {
-                failures.append("\(name) — could not be read (\(error.issues.joined(separator: "; ")))")
+                failures.append(L10n.format("%@ — could not be read (%@)", name, error.issues.joined(separator: "; ")))
                 continue
             }
 
             guard let connection = profile.chooseConnection() else {
                 let kinds = profile.connections.map(\.type)
-                let has = kinds.isEmpty ? "" : " (has: \(kinds.joined(separator: ", ")))"
-                failures.append("\(name) — no connection the menu bar can use\(has)")
+                let has = kinds.isEmpty ? "" : L10n.format(" (has: %@)", kinds.joined(separator: ", "))
+                failures.append(L10n.format("%@ — no connection the menu bar can use%@", name, has))
                 continue
             }
 
             // Two profiles for one daemon: the id keys the fleet's connection
             // map, so the first wins and the second is named.
             if seenServerIds.contains(profile.serverId) {
-                failures.append("\(name) — a second profile for host \(profile.serverId); the menu bar shows the first")
+                failures.append(L10n.format("%@ — a second profile for host %@; the menu bar shows the first", name, profile.serverId))
                 continue
             }
             seenServerIds.insert(profile.serverId)
@@ -176,47 +176,47 @@ public enum PaseoRegistry {
         let preferredConnectionId: String?
 
         init(_ candidate: Any) throws {
-            guard let object = candidate as? [String: Any] else { throw ProfileError(issues: ["profile: expected an object"]) }
+            guard let object = candidate as? [String: Any] else { throw ProfileError(issues: [L10n.text("profile: expected an object")]) }
             var issues: [String] = []
 
             var serverId = ""
             if let raw = object["serverId"] as? String {
                 serverId = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if serverId.isEmpty { issues.append("serverId: must not be empty") }
+                if serverId.isEmpty { issues.append(L10n.text("serverId: must not be empty")) }
             } else {
-                issues.append("serverId: required")
+                issues.append(L10n.text("serverId: required"))
             }
 
             var label: String?
             if let raw = object["label"] {
-                if let text = raw as? String { label = text } else if !(raw is NSNull) { issues.append("label: expected a string") }
+                if let text = raw as? String { label = text } else if !(raw is NSNull) { issues.append(L10n.text("label: expected a string")) }
             }
 
             var connections: [Connection] = []
             if let rawConnections = object["connections"] as? [Any] {
                 for (index, raw) in rawConnections.enumerated() {
                     guard let entry = raw as? [String: Any], let type = entry["type"] as? String else {
-                        issues.append("connections.\(index): expected an object with a type")
+                        issues.append(L10n.format("connections.%@: expected an object with a type", index))
                         continue
                     }
                     let id = entry["id"] as? String
                     let prefix = "connections.\(index)"
                     switch type {
                     case "directTcp":
-                        guard let endpoint = entry["endpoint"] as? String else { issues.append("\(prefix).endpoint: required"); continue }
+                        guard let endpoint = entry["endpoint"] as? String else { issues.append(L10n.format("%@.endpoint: required", prefix)); continue }
                         var useTls = false
-                        if let raw = entry["useTls"] { if let flag = PaseoRegistry.boolValue(raw) { useTls = flag } else { issues.append("\(prefix).useTls: expected a boolean"); continue } }
+                        if let raw = entry["useTls"] { if let flag = PaseoRegistry.boolValue(raw) { useTls = flag } else { issues.append(L10n.format("%@.useTls: expected a boolean", prefix)); continue } }
                         var password: String?
-                        if let raw = entry["password"] { if let text = raw as? String { password = text } else { issues.append("\(prefix).password: expected a string"); continue } }
+                        if let raw = entry["password"] { if let text = raw as? String { password = text } else { issues.append(L10n.format("%@.password: expected a string", prefix)); continue } }
                         connections.append(Connection(id: id, type: type, dialable: .directTcp(endpoint: endpoint, useTls: useTls, password: password)))
                     case "relay":
-                        guard let endpoint = entry["relayEndpoint"] as? String else { issues.append("\(prefix).relayEndpoint: required"); continue }
-                        guard let key = entry["daemonPublicKeyB64"] as? String else { issues.append("\(prefix).daemonPublicKeyB64: required"); continue }
+                        guard let endpoint = entry["relayEndpoint"] as? String else { issues.append(L10n.format("%@.relayEndpoint: required", prefix)); continue }
+                        guard let key = entry["daemonPublicKeyB64"] as? String else { issues.append(L10n.format("%@.daemonPublicKeyB64: required", prefix)); continue }
                         var useTls: Bool?
-                        if let raw = entry["useTls"] { if let flag = PaseoRegistry.boolValue(raw) { useTls = flag } else { issues.append("\(prefix).useTls: expected a boolean"); continue } }
+                        if let raw = entry["useTls"] { if let flag = PaseoRegistry.boolValue(raw) { useTls = flag } else { issues.append(L10n.format("%@.useTls: expected a boolean", prefix)); continue } }
                         connections.append(Connection(id: id, type: type, dialable: .relay(endpoint: endpoint, useTls: useTls, daemonPublicKeyB64: key)))
                     case "directSocket", "directPipe":
-                        guard entry["path"] is String else { issues.append("\(prefix).path: required"); continue }
+                        guard entry["path"] is String else { issues.append(L10n.format("%@.path: required", prefix)); continue }
                         connections.append(Connection(id: id, type: type, dialable: nil))
                     default:
                         // A kind the tray has never seen reduces to "unusable", not to a rejected profile.
@@ -224,12 +224,12 @@ public enum PaseoRegistry {
                     }
                 }
             } else {
-                issues.append("connections: required")
+                issues.append(L10n.text("connections: required"))
             }
 
             var preferred: String?
             if let raw = object["preferredConnectionId"] {
-                if let text = raw as? String { preferred = text } else if !(raw is NSNull) { issues.append("preferredConnectionId: expected a string") }
+                if let text = raw as? String { preferred = text } else if !(raw is NSNull) { issues.append(L10n.text("preferredConnectionId: expected a string")) }
             }
 
             guard issues.isEmpty else { throw ProfileError(issues: issues) }
@@ -255,7 +255,7 @@ public enum PaseoRegistry {
             if let label = object["label"] as? String, !label.trimmingCharacters(in: .whitespaces).isEmpty { return label }
             if let serverId = object["serverId"] as? String, !serverId.trimmingCharacters(in: .whitespaces).isEmpty { return serverId }
         }
-        return "profile \(index + 1)"
+        return L10n.format("profile %@", index + 1)
     }
 
     /// `JSONSerialization` returns `NSNumber` for both booleans and integers,

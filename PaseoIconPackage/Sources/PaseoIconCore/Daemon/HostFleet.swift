@@ -16,6 +16,7 @@ public final class HostFleet {
     private let makeConnection: MakeConnection
 
     private var connections: [String: any HostConnecting] = [:]
+    private var desiredTimelineSubscriptions: [String: Set<String>] = [:]
     /// The entries behind the live connections, in config order. A menu row
     /// carries only a hostId, and both the web fallback and the per-host retry
     /// need the entry itself.
@@ -80,6 +81,15 @@ public final class HostFleet {
         reportEntryFailures()
     }
 
+    /// Updates which running agents each host should subscribe to for live
+    /// timeline content. Hosts not present in `byHost` clear their subscriptions.
+    public func setTimelineSubscriptions(_ byHost: [String: Set<String>]) {
+        desiredTimelineSubscriptions = byHost
+        for (hostId, connection) in connections {
+            connection.setTimelineSubscription(byHost[hostId] ?? [])
+        }
+    }
+
     /// The base URL of the host's own web UI, when it has one.
     public func webBaseUrl(for hostId: String) -> String? {
         appliedHosts.first(where: { $0.id == hostId })?.entry.webBaseUrl
@@ -136,7 +146,11 @@ public final class HostFleet {
             if connections[entry.id] != nil {
                 throw FleetError.duplicateId(entry.id)
             }
-            connections[entry.id] = try makeConnection(entry, store)
+            let connection = try makeConnection(entry, store)
+            connections[entry.id] = connection
+            if let agentIds = desiredTimelineSubscriptions[entry.id], !agentIds.isEmpty {
+                connection.setTimelineSubscription(agentIds)
+            }
             entryFailures.removeAll { $0.id == entry.id }
         } catch {
             let hint = entry.endpointHint
@@ -163,7 +177,7 @@ public enum FleetError: MessageError, Equatable {
 
     public var message: String {
         switch self {
-        case .duplicateId(let id): "a connection for host id \"\(id)\" already exists"
+        case .duplicateId(let id): L10n.format("a connection for host id \"%@\" already exists", id)
         }
     }
 }

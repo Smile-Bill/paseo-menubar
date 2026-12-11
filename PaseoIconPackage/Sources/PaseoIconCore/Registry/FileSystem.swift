@@ -9,7 +9,7 @@ public enum FileReadError: Error, MessageError {
 
     public var message: String {
         switch self {
-        case .notFound(let path): "ENOENT: no such file, \(path)"
+        case .notFound(let path): L10n.format("ENOENT: no such file, %@", path)
         case .other(let path, let underlying): "\(errorText(underlying)) (\(path))"
         }
     }

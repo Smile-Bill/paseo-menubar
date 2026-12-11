@@ -8,6 +8,10 @@ import PaseoIconCore
 @MainActor
 enum TrayIcons {
     private static var cache: [WorkspaceStateBucket: NSImage] = [:]
+    private static let resourceBundle = AppResourceBundle.resolve(
+        bundleName: "PaseoIconPackage_PaseoIcon",
+        fallback: { Bundle.module }
+    )
 
     /// A missing file yields an empty image rather than an error, and an empty
     /// image is a status item with no visible icon: no way to open the menu,
@@ -31,7 +35,7 @@ enum TrayIcons {
         // silently, which is the failure this whole change exists to remove.
         for suffix in ["", "@2x"] {
             let file = "\(name)Template\(suffix)"
-            guard let url = Bundle.module.url(forResource: file, withExtension: "png", subdirectory: "TrayIcons"),
+            guard let url = resourceBundle.url(forResource: file, withExtension: "png", subdirectory: "TrayIcons"),
                   let rep = NSImageRep(contentsOf: url) else {
                 throw TrayIconError.missing(file)
             }
@@ -56,7 +60,7 @@ enum TrayIconError: MessageError {
 
     var message: String {
         switch self {
-        case .missing(let file): "Missing tray icon: \(file).png. Run `npm run icons`."
+        case .missing(let file): L10n.format("Missing tray icon: %@.png. Run `npm run icons`.", file)
         }
     }
 }

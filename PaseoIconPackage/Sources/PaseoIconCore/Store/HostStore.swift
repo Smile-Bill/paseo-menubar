@@ -56,10 +56,38 @@ public struct HostSnapshot: Equatable, Sendable {
     public let serverId: String?
     public let workspaces: [WorkspaceDescriptor]
     public let agents: [AgentSnapshot]
+    /// Live single-line execution summaries for running agents, keyed by agentId.
+    public let agentLiveActivities: [String: String]
     /// The host has more workspaces than the seed page could carry.
     public let workspacesTruncated: Bool
     /// The host has more agents than the seed page could carry.
     public let agentsTruncated: Bool
+
+    public init(
+        hostId: String,
+        label: String?,
+        hostname: String?,
+        endpointHint: String,
+        status: HostStatus,
+        serverId: String?,
+        workspaces: [WorkspaceDescriptor],
+        agents: [AgentSnapshot],
+        agentLiveActivities: [String: String] = [:],
+        workspacesTruncated: Bool,
+        agentsTruncated: Bool
+    ) {
+        self.hostId = hostId
+        self.label = label
+        self.hostname = hostname
+        self.endpointHint = endpointHint
+        self.status = status
+        self.serverId = serverId
+        self.workspaces = workspaces
+        self.agents = agents
+        self.agentLiveActivities = agentLiveActivities
+        self.workspacesTruncated = workspacesTruncated
+        self.agentsTruncated = agentsTruncated
+    }
 }
 
 /// Replicated workspace and agent state, keyed by host. The `HostSink` a
@@ -74,6 +102,7 @@ public final class HostStore: HostSink {
         var serverId: String?
         var workspaces = InsertionOrderedMap<WorkspaceDescriptor>()
         var agents = InsertionOrderedMap<AgentSnapshot>()
+        var liveActivities: [String: AgentLiveActivityState] = [:]
         var workspacesTruncated = false
         var agentsTruncated = false
         /// Insertion order, so the menu's host rows follow config order rather
@@ -144,6 +173,8 @@ public final class HostStore: HostSink {
     public func seedAgents(_ hostId: String, _ agents: [AgentSnapshot], truncated: Bool) {
         guard var host = hosts[hostId] else { return }
         host.agents.replaceAll(agents.map { ($0.id, $0) })
+        let runningIds = Set(agents.lazy.filter { $0.archivedAt == nil && $0.status == "running" }.map(\.id))
+        host.liveActivities = host.liveActivities.filter { runningIds.contains($0.key) }
         host.agentsTruncated = truncated
         hosts[hostId] = host
         emit()
@@ -163,11 +194,39 @@ public final class HostStore: HostSink {
         switch update {
         case .upsert(let agent):
             host.agents[agent.id] = agent
+            if agent.archivedAt != nil || agent.status != "running" {
+                host.liveActivities.removeValue(forKey: agent.id)
+            }
         case .remove(let agentId):
+            host.liveActivities.removeValue(forKey: agentId)
             guard host.agents.removeValue(forKey: agentId) != nil else { return }
         }
         hosts[hostId] = host
         emit()
+    }
+
+    public func seedAgentTimeline(_ hostId: String, agentId: String, items: [AgentTimelineItem]) {
+        guard var host = hosts[hostId] else { return }
+        let before = host.liveActivities[agentId]?.summaryText
+        var state = host.liveActivities[agentId] ?? AgentLiveActivityState()
+        state.seed(from: items)
+        host.liveActivities[agentId] = state
+        hosts[hostId] = host
+        if state.summaryText != before {
+            emit()
+        }
+    }
+
+    public func applyAgentStream(_ hostId: String, _ message: AgentStreamMessage) {
+        guard var host = hosts[hostId] else { return }
+        let before = host.liveActivities[message.agentId]?.summaryText
+        var state = host.liveActivities[message.agentId] ?? AgentLiveActivityState()
+        state.apply(message.event)
+        host.liveActivities[message.agentId] = state
+        hosts[hostId] = host
+        if state.summaryText != before {
+            emit()
+        }
     }
 
     public func applyWorkspaceUpdate(_ hostId: String, _ update: WorkspaceUpdate) {
@@ -196,6 +255,7 @@ public final class HostStore: HostSink {
                 // The daemon's own order, not one invented here.
                 workspaces: host.workspaces.values,
                 agents: host.agents.values,
+                agentLiveActivities: host.liveActivities.compactMapValues(\.summaryText),
                 workspacesTruncated: host.workspacesTruncated,
                 agentsTruncated: host.agentsTruncated
             )

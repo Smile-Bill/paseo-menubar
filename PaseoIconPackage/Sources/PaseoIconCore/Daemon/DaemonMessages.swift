@@ -129,6 +129,7 @@ public enum WorkspaceUpdate: Equatable, Sendable {
 
 public struct PageInfo: Codable, Equatable, Sendable {
     public let hasMore: Bool
+    public let nextCursor: String?
 }
 
 public struct FetchAgentsResponsePayload: Decodable, Equatable, Sendable {
@@ -147,6 +148,210 @@ public struct FetchWorkspacesResponsePayload: Decodable, Equatable, Sendable {
     public let pageInfo: PageInfo
 }
 
+// MARK: - Agent timeline & live stream
+
+public struct AgentTodoItem: Equatable, Sendable {
+    public let text: String
+    public let completed: Bool
+    public let status: String?
+    public let activeForm: String?
+
+    public init(text: String, completed: Bool, status: String? = nil, activeForm: String? = nil) {
+        self.text = text
+        self.completed = completed
+        self.status = status
+        self.activeForm = activeForm
+    }
+}
+
+public enum AgentToolCallDetail: Equatable, Sendable {
+    case shell(command: String)
+    case read(filePath: String)
+    case edit(filePath: String)
+    case write(filePath: String)
+    case search(query: String, toolName: String?)
+    case fetch(url: String)
+    case subAgent(subAgentType: String?, description: String?)
+    case worktreeSetup(branchName: String, runningCommand: String?)
+    case plainText(label: String?, text: String?)
+    case plan(text: String)
+    case unknown
+}
+
+public struct AgentToolCall: Equatable, Sendable {
+    public let callId: String
+    public let name: String
+    public let status: String
+    public let detail: AgentToolCallDetail
+
+    public init(callId: String, name: String, status: String, detail: AgentToolCallDetail) {
+        self.callId = callId
+        self.name = name
+        self.status = status
+        self.detail = detail
+    }
+}
+
+public enum AgentTimelineItem: Equatable, Sendable {
+    case userMessage(text: String)
+    case assistantMessage(text: String, messageId: String?)
+    case reasoning
+    case toolCall(AgentToolCall)
+    case todo(items: [AgentTodoItem])
+    case error(message: String)
+    case compaction(status: String)
+    case other
+
+    static func parse(from object: [String: Any]) -> AgentTimelineItem {
+        guard let type = object["type"] as? String else { return .other }
+        switch type {
+        case "user_message":
+            return .userMessage(text: object["text"] as? String ?? "")
+        case "assistant_message":
+            return .assistantMessage(
+                text: object["text"] as? String ?? "",
+                messageId: object["messageId"] as? String
+            )
+        case "reasoning":
+            return .reasoning
+        case "tool_call":
+            let callId = object["callId"] as? String ?? ""
+            let name = object["name"] as? String ?? ""
+            let status = object["status"] as? String ?? "running"
+            let detail = parseToolCallDetail(object["detail"] as? [String: Any])
+            return .toolCall(AgentToolCall(callId: callId, name: name, status: status, detail: detail))
+        case "todo":
+            let rawItems = object["items"] as? [[String: Any]] ?? []
+            let items = rawItems.compactMap { raw -> AgentTodoItem? in
+                guard let text = raw["text"] as? String else { return nil }
+                return AgentTodoItem(
+                    text: text,
+                    completed: raw["completed"] as? Bool ?? false,
+                    status: raw["status"] as? String,
+                    activeForm: raw["activeForm"] as? String
+                )
+            }
+            return .todo(items: items)
+        case "error":
+            return .error(message: object["message"] as? String ?? "")
+        case "compaction":
+            return .compaction(status: object["status"] as? String ?? "")
+        default:
+            return .other
+        }
+    }
+
+    private static func parseToolCallDetail(_ detail: [String: Any]?) -> AgentToolCallDetail {
+        guard let detail, let type = detail["type"] as? String else { return .unknown }
+        switch type {
+        case "shell":
+            return .shell(command: detail["command"] as? String ?? "")
+        case "read":
+            return .read(filePath: detail["filePath"] as? String ?? "")
+        case "edit":
+            return .edit(filePath: detail["filePath"] as? String ?? "")
+        case "write":
+            return .write(filePath: detail["filePath"] as? String ?? "")
+        case "search":
+            return .search(query: detail["query"] as? String ?? "", toolName: detail["toolName"] as? String)
+        case "fetch":
+            return .fetch(url: detail["url"] as? String ?? "")
+        case "sub_agent":
+            return .subAgent(
+                subAgentType: detail["subAgentType"] as? String,
+                description: detail["description"] as? String
+            )
+        case "worktree_setup":
+            let branch = detail["branchName"] as? String ?? ""
+            let commands = detail["commands"] as? [[String: Any]] ?? []
+            let running = commands.last(where: { ($0["status"] as? String) == "running" })?["command"] as? String
+            return .worktreeSetup(branchName: branch, runningCommand: running)
+        case "plain_text":
+            return .plainText(label: detail["label"] as? String, text: detail["text"] as? String)
+        case "plan":
+            return .plan(text: detail["text"] as? String ?? "")
+        default:
+            return .unknown
+        }
+    }
+}
+
+public enum AgentStreamEvent: Equatable, Sendable {
+    case turnStarted
+    case turnCompleted
+    case turnFailed(error: String)
+    case turnCanceled
+    case timeline(AgentTimelineItem)
+    case other
+
+    static func parse(from object: [String: Any]) -> AgentStreamEvent {
+        guard let type = object["type"] as? String else { return .other }
+        switch type {
+        case "turn_started":
+            return .turnStarted
+        case "turn_completed":
+            return .turnCompleted
+        case "turn_failed":
+            return .turnFailed(error: object["error"] as? String ?? "")
+        case "turn_canceled":
+            return .turnCanceled
+        case "timeline":
+            guard let item = object["item"] as? [String: Any] else { return .other }
+            return .timeline(AgentTimelineItem.parse(from: item))
+        default:
+            return .other
+        }
+    }
+}
+
+public struct AgentStreamMessage: Equatable, Sendable {
+    public let agentId: String
+    public let event: AgentStreamEvent
+
+    public init(agentId: String, event: AgentStreamEvent) {
+        self.agentId = agentId
+        self.event = event
+    }
+}
+
+public struct FetchAgentTimelineResponsePayload: Equatable, Sendable {
+    public let requestId: String
+    public let agentId: String
+    public let items: [AgentTimelineItem]
+    public let error: String?
+
+    public init(requestId: String, agentId: String, items: [AgentTimelineItem], error: String? = nil) {
+        self.requestId = requestId
+        self.agentId = agentId
+        self.items = items
+        self.error = error
+    }
+
+    static func parse(from data: Data) throws -> FetchAgentTimelineResponsePayload {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let requestId = object["requestId"] as? String,
+              let agentId = object["agentId"] as? String else {
+            throw InboundParseError.malformed("fetch_agent_timeline_response payload")
+        }
+        let entries = object["entries"] as? [[String: Any]] ?? []
+        let items = entries.compactMap { entry -> AgentTimelineItem? in
+            guard let item = entry["item"] as? [String: Any] else { return nil }
+            return AgentTimelineItem.parse(from: item)
+        }
+        return FetchAgentTimelineResponsePayload(
+            requestId: requestId,
+            agentId: agentId,
+            items: items,
+            error: object["error"] as? String
+        )
+    }
+}
+
+public struct SetAgentTimelineSubscriptionResponsePayload: Decodable, Equatable, Sendable {
+    public let requestId: String
+    public let agentIds: [String]
+}
+
 public struct SortKey: Encodable, Equatable, Sendable {
     public let key: String
     public let direction: String
@@ -161,11 +366,13 @@ public struct FetchAgentsOptions: Equatable, Sendable {
     public var sort: [SortKey]
     public var pageLimit: Int
     public var subscribe: Bool
+    public var cursor: String?
 
-    public init(sort: [SortKey], pageLimit: Int, subscribe: Bool) {
+    public init(sort: [SortKey], pageLimit: Int, subscribe: Bool, cursor: String? = nil) {
         self.sort = sort
         self.pageLimit = pageLimit
         self.subscribe = subscribe
+        self.cursor = cursor
     }
 }
 
@@ -190,12 +397,30 @@ struct HelloMessage: Encodable {
 }
 
 struct FetchRequestMessage: Encodable {
-    struct Page: Encodable { let limit: Int }
+    struct Page: Encodable {
+        let limit: Int
+        let cursor: String?
+    }
     let type: String
     let requestId: String
     let sort: [SortKey]
     let page: Page
     let subscribe: EmptyObject?
+}
+
+struct SetAgentTimelineSubscriptionRequestMessage: Encodable {
+    let type = "agent.timeline.set_subscription.request"
+    let agentIds: [String]
+    let requestId: String
+}
+
+struct FetchAgentTimelineRequestMessage: Encodable {
+    let type = "fetch_agent_timeline_request"
+    let agentId: String
+    let requestId: String
+    let direction: String
+    let limit: Int
+    let projection: String
 }
 
 // MARK: - Wire decoding
@@ -204,6 +429,7 @@ enum InboundMessage: Equatable {
     case pong
     case serverInfo(ServerInfo)
     case agentUpdate(AgentUpdate)
+    case agentStream(AgentStreamMessage)
     case workspaceUpdate(WorkspaceUpdate)
     /// A `*_response` session message; `payload` is its payload re-serialized for typed decoding.
     case response(requestId: String, type: String, payload: Data)
@@ -258,6 +484,15 @@ enum InboundParser {
             default:
                 throw InboundParseError.malformed("agent_update kind")
             }
+        case "agent_stream":
+            guard let agentId = payload["agentId"] as? String,
+                  let eventObject = payload["event"] as? [String: Any] else {
+                return .other(type: "agent_stream")
+            }
+            return .agentStream(AgentStreamMessage(
+                agentId: agentId,
+                event: AgentStreamEvent.parse(from: eventObject)
+            ))
         case "workspace_update":
             switch payload["kind"] as? String {
             case "upsert":
@@ -280,7 +515,7 @@ enum InboundParser {
             guard let requestId = payload["requestId"] as? String else { return .other(type: type) }
             return .rpcError(requestId: requestId, error: payload["error"] as? String ?? "rpc_error")
         default:
-            if type.hasSuffix("_response"), let requestId = payload["requestId"] as? String {
+            if (type.hasSuffix("_response") || type.hasSuffix(".response")), let requestId = payload["requestId"] as? String {
                 let data = try JSONSerialization.data(withJSONObject: payload)
                 return .response(requestId: requestId, type: type, payload: data)
             }

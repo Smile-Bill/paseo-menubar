@@ -14,11 +14,11 @@ public struct AppConfig: Equatable, Sendable {
         var seen = Set<String>()
         for entry in hosts {
             if seen.contains(entry.id) {
-                issues.append("Duplicate host id \"\(entry.id)\". Each host needs its own id.")
+                issues.append(L10n.format("Duplicate host id \"%@\". Each host needs its own id.", entry.id))
             }
             seen.insert(entry.id)
             if let label = entry.label, label.isEmpty {
-                issues.append("Host \(entry.id): label must not be empty when present.")
+                issues.append(L10n.format("Host %@: label must not be empty when present.", entry.id))
             }
             if case .relay(_, _, let offer) = entry {
                 do {
@@ -27,7 +27,7 @@ public struct AppConfig: Equatable, Sendable {
                     // Bare, for the same reason as the registry's copy: a typed
                     // catch would let a future error escape as an untyped throw
                     // rather than a named issue.
-                    issues.append("Host \(entry.id): \(errorText(error))")
+                    issues.append(L10n.format("Host %@: %@", entry.id, errorText(error)))
                 }
             }
         }
@@ -55,12 +55,12 @@ public struct AppConfigError: MessageError, Equatable {
 extension ConnectionOfferError {
     public var message: String {
         switch self {
-        case .missingFragment: "no #offer= fragment"
-        case .invalidBase64: "the offer is not base64"
-        case .invalidJSON(let detail): "the offer is not valid JSON (\(detail))"
-        case .unsupportedVersion(let version): "unsupported offer version \(version)"
-        case .emptyField(let field): "\(field) must not be empty"
-        case .invalidDaemonPublicKey: "daemonPublicKeyB64 is not a 32-byte base64 key"
+        case .missingFragment: L10n.text("no #offer= fragment")
+        case .invalidBase64: L10n.text("the offer is not base64")
+        case .invalidJSON(let detail): L10n.format("the offer is not valid JSON (%@)", detail)
+        case .unsupportedVersion(let version): L10n.format("unsupported offer version %@", version)
+        case .emptyField(let field): L10n.format("%@ must not be empty", field)
+        case .invalidDaemonPublicKey: L10n.text("daemonPublicKeyB64 is not a 32-byte base64 key")
         }
     }
 }

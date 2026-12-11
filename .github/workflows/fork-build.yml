@@ -1,0 +1,102 @@
+name: fork-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Bundle version (x.y.z), defaults to package.json version"
+        required: false
+        default: ""
+  push:
+    branches:
+      - main
+      - "feat/**"
+      - "fix/**"
+      - "custom/**"
+    tags:
+      - "v*"
+
+concurrency:
+  group: fork-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install Node dependencies
+        run: npm ci
+        env:
+          SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+
+      - name: Select Xcode with Swift 6.1+
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          swift --version
+
+      - name: Typecheck and unit tests
+        run: |
+          npm run typecheck
+          npx vitest run
+          swift test --package-path PaseoIconPackage
+
+      - name: Resolve version and build unsigned app bundle
+        run: |
+          set -euo pipefail
+          VERSION="${{ inputs.version }}"
+          if [ -z "$VERSION" ]; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              VERSION="${GITHUB_REF_NAME#v}"
+            else
+              VERSION="$(node -p 'require("./package.json").version')"
+            fi
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+          npm run dist -- --version "$VERSION"
+          codesign --force --deep --sign - release/native/PaseoIcon.app
+          codesign --verify --strict --deep release/native/PaseoIcon.app
+
+          node -e '
+            const { spawn } = require("node:child_process");
+            const child = spawn("release/native/PaseoIcon.app/Contents/MacOS/PaseoIcon", [], { stdio: "inherit" });
+            const timer = setTimeout(() => { child.kill("SIGTERM"); process.exit(0); }, 3000);
+            child.on("exit", (code, sig) => {
+              clearTimeout(timer);
+              console.error("PaseoIcon exited unexpectedly:", code, sig);
+              process.exit(code || 1);
+            });
+          '
+
+          ZIP_NAME="Paseo-Icon-${VERSION}-arm64-unsigned.zip"
+          ditto -c -k --keepParent release/native/PaseoIcon.app "release/native/${ZIP_NAME}"
+          echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
+
+      - name: Upload macOS app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Paseo-Icon-${{ env.VERSION }}-arm64-unsigned
+          path: release/native/${{ env.ZIP_NAME }}
+          if-no-files-found: error
+
+      - name: Publish unsigned artifact on tag release
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "release/native/${ZIP_NAME}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "release/native/${ZIP_NAME}" \
+              --title "${GITHUB_REF_NAME} (Unsigned Fork Build)" \
+              --notes "Automated unsigned macOS arm64 build from fork."
+          fi

@@ -14,6 +14,58 @@ final class AppCoordinator {
     private(set) var model: TrayViewModel = .empty
     private(set) var loginItemEnabled = false
 
+    @ObservationIgnored let menuBarDisplay = MenuBarDisplayState()
+
+    var sessionDisplayMode = UserDefaults.standard.string(forKey: "sessionDisplayMode")
+        .flatMap(SessionDisplayMode.init(rawValue:)) ?? .counts {
+        didSet {
+            UserDefaults.standard.set(sessionDisplayMode.rawValue, forKey: "sessionDisplayMode")
+            syncMenuBarDisplay()
+        }
+    }
+
+    private(set) var selectedSessionIDs = Set(UserDefaults.standard.stringArray(forKey: "selectedSessionIDs") ?? []) {
+        didSet {
+            UserDefaults.standard.set(selectedSessionIDs.sorted(), forKey: "selectedSessionIDs")
+            syncMenuBarDisplay()
+        }
+    }
+
+    var carouselSessions: [TrayRunningSession] {
+        switch sessionDisplayMode {
+        case .counts: []
+        case .all: model.runningSessions
+        case .selected: model.runningSessions.filter { selectedSessionIDs.contains($0.id) }
+        }
+    }
+
+    func setSessionSelected(_ id: String, selected: Bool) {
+        if selected { selectedSessionIDs.insert(id) }
+        else { selectedSessionIDs.remove(id) }
+    }
+
+    func setPanelVisible(_ visible: Bool) {
+        menuBarDisplay.setPaused(visible)
+    }
+
+    private func syncMenuBarDisplay() {
+        let sessions = carouselSessions
+        menuBarDisplay.update(model: model, sessions: sessions)
+        syncTimelineSubscriptions(for: sessions)
+    }
+
+    private func syncTimelineSubscriptions(for sessions: [TrayRunningSession]) {
+        guard fleet != nil else { return }
+        var byHost: [String: Set<String>] = [:]
+        for session in sessions {
+            guard let agentId = session.target.agentId, !agentId.isEmpty else { continue }
+            if (byHost[session.target.hostId]?.count ?? 0) < 12 {
+                byHost[session.target.hostId, default: []].insert(agentId)
+            }
+        }
+        fleet.setTimelineSubscriptions(byHost)
+    }
+
     @ObservationIgnored private let store = HostStore()
     @ObservationIgnored private var fleet: HostFleet!
     @ObservationIgnored private var session: RegistrySession!
@@ -29,7 +81,18 @@ final class AppCoordinator {
     init() {
         fleet = HostFleet(
             store: store,
-            onEntryFailures: { [weak self] failures in self?.session?.noteEntryFailures(failures) }
+            onEntryFailures: { [weak self] failures in self?.session?.noteEntryFailures(failures) },
+            makeConnection: { entry, store in
+                var connectionEntry = entry
+                if case .directTcp(let id, let label, let endpoint, let useTls, _) = entry,
+                   let url = entry.webBaseUrl,
+                   let password = try DaemonPasswordKeychain.password(
+                       for: DaemonPasswordKeychain.account(hostId: id, webBaseURL: url)
+                   ) {
+                    connectionEntry = .directTcp(id: id, label: label, endpoint: endpoint, useTls: useTls, password: password)
+                }
+                return try HostConnection(entry: connectionEntry, sink: store, clock: ContinuousClock())
+            }
         )
         watcher = RegistryWatcher(
             resolveDir: { try PaseoRegistry.levelDbDir(appSupportDir: Self.applicationSupportDirectory()) },
@@ -69,6 +132,7 @@ final class AppCoordinator {
     }
 
     func stop() {
+        menuBarDisplay.stop()
         session?.stop()
         rebuildTask?.cancel()
         unsubscribe?()
@@ -102,12 +166,58 @@ final class AppCoordinator {
         fleet.retry(hostId)
     }
 
+    func canSetDaemonPassword(_ hostId: String) -> Bool {
+        fleet.webBaseUrl(for: hostId) != nil
+    }
+
+    func editDaemonPassword(_ hostId: String) {
+        guard let url = fleet.webBaseUrl(for: hostId) else { return }
+        let account = DaemonPasswordKeychain.account(hostId: hostId, webBaseURL: url)
+        let hostName = model.hostStatuses.first(where: { $0.hostId == hostId })?.label ?? url
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.placeholderString = L10n.text("Daemon password")
+        field.setAccessibilityLabel(L10n.text("Daemon password"))
+
+        let alert = NSAlert()
+        alert.messageText = L10n.format("Daemon password for %@", hostName)
+        alert.informativeText = L10n.format("Save a password in your Keychain for %@. Remove it to use the password saved in Paseo.", url)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: L10n.text("Save and Retry"))
+        alert.addButton(withTitle: L10n.text("Cancel"))
+        alert.addButton(withTitle: L10n.text("Remove Saved Password"))
+        NSApp.activate()
+
+        let response = alert.runModal()
+        let password = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        field.stringValue = ""
+        guard fleet.webBaseUrl(for: hostId) == url else { return }
+
+        do {
+            switch response {
+            case .alertFirstButtonReturn:
+                guard !password.isEmpty else {
+                    report(title: L10n.text("Enter a daemon password"), detail: L10n.text("Use Remove Saved Password to return to the password saved in Paseo."))
+                    return
+                }
+                try DaemonPasswordKeychain.save(password, for: account)
+            case .alertThirdButtonReturn:
+                try DaemonPasswordKeychain.remove(for: account)
+            default:
+                return
+            }
+            fleet.retry(hostId)
+        } catch {
+            report(title: L10n.text("Paseo Icon — could not update the Keychain"), detail: errorText(error))
+        }
+    }
+
     func showConfigError(_ detail: String) {
         let alert = NSAlert()
-        alert.messageText = "Paseo Icon — configuration"
+        alert.messageText = L10n.text("Paseo Icon — configuration")
         alert.informativeText = detail
-        alert.addButton(withTitle: "Open Paseo")
-        alert.addButton(withTitle: "Close")
+        alert.addButton(withTitle: L10n.text("Open Paseo"))
+        alert.addButton(withTitle: L10n.text("Close"))
         NSApp.activate()
         if alert.runModal() == .alertFirstButtonReturn { openApp() }
     }
@@ -122,7 +232,7 @@ final class AppCoordinator {
         } catch {
             // `swift run` has no bundle to register, and a user can decline in
             // System Settings. Neither is worth killing the tray over.
-            report(title: "Paseo Icon — could not change the login item", detail: errorText(error))
+            report(title: L10n.text("Paseo Icon — could not change the login item"), detail: errorText(error))
         }
         refreshLoginItem()
     }
@@ -166,6 +276,7 @@ final class AppCoordinator {
         // so a checkmark that only updates on relaunch is simply wrong.
         refreshLoginItem()
         model = TrayViewModelBuilder.build(hosts: store.snapshot(), configError: store.getConfigError())
+        syncMenuBarDisplay()
     }
 
     private func open(_ target: OpenTarget) {
@@ -176,8 +287,8 @@ final class AppCoordinator {
             guard let error else { return }
             Task { @MainActor in
                 self?.report(
-                    title: "Paseo Icon — could not open Paseo",
-                    detail: "\(url.absoluteString)\n\n\(errorText(error))\n\nInstall the Paseo desktop app to open agents from the menu bar."
+                    title: L10n.text("Paseo Icon — could not open Paseo"),
+                    detail: L10n.format("%@\n\n%@\n\nInstall the Paseo desktop app to open agents from the menu bar.", url.absoluteString, errorText(error))
                 )
             }
         }

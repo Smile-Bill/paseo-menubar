@@ -6,11 +6,20 @@ public struct HostPort: Equatable, Sendable {
     public let isIPv6: Bool
 }
 
-public enum DaemonEndpointError: Error, Equatable {
+public enum DaemonEndpointError: MessageError, Equatable {
     case hostRequired
     case invalidHostPort(String)
     case invalidPort(String)
     case invalidURL(String)
+
+    public var message: String {
+        switch self {
+        case .hostRequired: L10n.text("Host address is required")
+        case .invalidHostPort(let format): L10n.format("Invalid host address (%@)", L10n.text(format))
+        case .invalidPort(let port): L10n.format("Invalid port (%@)", port)
+        case .invalidURL(let url): L10n.format("Invalid connection URL (%@)", url)
+        }
+    }
 }
 
 /// URL builders copied from `@getpaseo/protocol` 0.4.0 `daemon-endpoints`.

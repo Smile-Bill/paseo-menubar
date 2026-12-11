@@ -13,6 +13,8 @@ struct PaseoIconApp: App {
     /// in one line, and the names behind it are the follow-up question. Scene
     /// state, so the answer survives the panel closing.
     @State private var hostsExpanded = false
+    /// Collapsed by default so active/unread work stays front and center.
+    @State private var doneExpanded = false
 
     var body: some Scene {
         MenuBarExtra {
@@ -20,17 +22,21 @@ struct PaseoIconApp: App {
                 items: MenuModel.build(
                     coordinator.model,
                     loginItemEnabled: coordinator.loginItemEnabled,
-                    hostsExpanded: hostsExpanded
+                    hostsExpanded: hostsExpanded,
+                    doneExpanded: doneExpanded
                 ),
                 coordinator: coordinator,
-                toggleHosts: { hostsExpanded.toggle() }
+                toggleHosts: { hostsExpanded.toggle() },
+                toggleDone: { doneExpanded.toggle() }
             )
+            .onAppear { coordinator.setPanelVisible(true) }
+            .onDisappear {
+                // Resume carousel/marquee on the next main-actor turn so panel
+                // dismissal completes before any status item redraw begins.
+                Task { @MainActor in coordinator.setPanelVisible(false) }
+            }
         } label: {
-            MenuBarLabel(
-                icon: coordinator.model.icon,
-                count: coordinator.model.count,
-                needsAttention: coordinator.model.needsAttention
-            )
+            MenuBarStatusLabel(display: coordinator.menuBarDisplay)
                 .task {
                     // The delegate is created by AppKit and cannot reach the
                     // scene's state on its own; this is the one place both
@@ -79,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // No icon means no visible item at all: nothing to click, nothing
             // to quit. Say so and exit rather than running invisibly.
             let alert = NSAlert()
-            alert.messageText = "Paseo Icon — failed to start"
+            alert.messageText = L10n.text("Paseo Icon — failed to start")
             alert.informativeText = errorText(error)
             // An accessory app is not frontmost, so without this the alert can
             // open behind every other window while the main thread sits in its

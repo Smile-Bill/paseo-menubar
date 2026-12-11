@@ -47,6 +47,8 @@ export function infoPlist({ version }) {
 <dict>
 \t<key>CFBundleDevelopmentRegion</key>
 \t<string>en</string>
+\t<key>CFBundleLocalizations</key>
+\t<array><string>en</string><string>zh-Hans</string></array>
 \t<key>CFBundleDisplayName</key>
 \t<string>${DISPLAY_NAME}</string>
 \t<key>CFBundleExecutable</key>
@@ -167,8 +169,9 @@ export async function buildBundle({ root, version }) {
   const binDir = (await runOrThrow("swift", ["build", "-c", "release", "--package-path", "PaseoIconPackage", "--show-bin-path"], "Locating the build", { cwd: root })).trim();
 
   await runOrThrow("cp", [path.join(binDir, BUNDLE_NAME), path.join(macos, BUNDLE_NAME)], "Copying the executable");
-  // The resource bundle SwiftPM emits for the app target, carrying the tray icons.
-  await runOrThrow("cp", ["-R", path.join(binDir, "PaseoIconPackage_PaseoIcon.bundle"), resources], "Copying resources");
+  for (const target of ["PaseoIcon", "PaseoIconCore"]) {
+    await runOrThrow("cp", ["-R", path.join(binDir, `PaseoIconPackage_${target}.bundle`), resources], "Copying resources");
+  }
   await writeFile(path.join(app, "Contents", "Info.plist"), infoPlist({ version }));
   await writeFile(path.join(app, "Contents", "PkgInfo"), "APPL????");
   await buildIcns(root, resources);

@@ -10,6 +10,7 @@ import Foundation
 public final class HostConnection: HostConnecting {
     public static let agentPageLimit = 200
     public static let workspacePageLimit = 200
+    public static let timelineSeedLimit = 20
     public static let seedRetryDelay: Duration = .seconds(2)
     /// The protocol series this client mirrors; sent as `appVersion` in `hello`.
     public static let advertisedAppVersion = "0.4.0"
@@ -22,10 +23,24 @@ public final class HostConnection: HostConnecting {
     private let sink: any HostSink
     private let clock: any Clock<Duration>
     private let session: DaemonSession
+    private struct Seed {
+        let id = UUID()
+        var agentUpdates: [AgentUpdate] = []
+        var workspaceUpdates: [WorkspaceUpdate] = []
+    }
+
+    private var pendingSeed: Seed?
     private var closed = false
     private var seedRetryTask: Task<Void, Never>?
+    private var desiredTimelineAgentIds: Set<String> = []
+    private var appliedTimelineAgentIds: Set<String> = []
+    private var seededTimelineAgentIds: Set<String> = []
+    private var pendingTimelineStreams: [String: [AgentStreamMessage]] = [:]
+    private var timelineSyncTask: Task<Void, Never>?
+    private var timelineFetchTasks: [String: Task<Void, Never>] = [:]
     private var unsubscribeStatus: (() -> Void)?
     private var unsubscribeAgents: (() -> Void)?
+    private var unsubscribeAgentStreams: (() -> Void)?
     private var unsubscribeWorkspaces: (() -> Void)?
 
     /// Throws before the host is registered with the sink when the entry cannot
@@ -44,11 +59,27 @@ public final class HostConnection: HostConnecting {
 
         unsubscribeAgents = session.onAgentUpdate { [weak self] update in
             guard let self else { return }
-            self.sink.applyAgentUpdate(self.entry.id, update)
+            if self.pendingSeed != nil {
+                self.pendingSeed?.agentUpdates.append(update)
+            } else {
+                self.sink.applyAgentUpdate(self.entry.id, update)
+            }
+        }
+        unsubscribeAgentStreams = session.onAgentStream { [weak self] message in
+            guard let self, !self.closed else { return }
+            if self.pendingTimelineStreams[message.agentId] != nil {
+                self.pendingTimelineStreams[message.agentId]?.append(message)
+            } else if self.desiredTimelineAgentIds.contains(message.agentId) {
+                self.sink.applyAgentStream(self.entry.id, message)
+            }
         }
         unsubscribeWorkspaces = session.onWorkspaceUpdate { [weak self] update in
             guard let self else { return }
-            self.sink.applyWorkspaceUpdate(self.entry.id, update)
+            if self.pendingSeed != nil {
+                self.pendingSeed?.workspaceUpdates.append(update)
+            } else {
+                self.sink.applyWorkspaceUpdate(self.entry.id, update)
+            }
         }
         unsubscribeStatus = session.subscribeConnectionStatus { [weak self] state in
             self?.handleStatus(state)
@@ -85,10 +116,25 @@ public final class HostConnection: HostConnecting {
     /// Closes the session and removes the host from the sink.
     public func close() {
         closed = true
+        pendingSeed = nil
         clearSeedRetry()
+        resetTimelineState()
         unsubscribeAll()
         session.close()
         sink.removeHost(entry.id)
+    }
+
+    public func setTimelineSubscription(_ agentIds: Set<String>) {
+        guard !closed else { return }
+        guard desiredTimelineAgentIds != agentIds else { return }
+        desiredTimelineAgentIds = agentIds
+        // Cancel fetches for agents no longer desired.
+        for agentId in Array(timelineFetchTasks.keys) where !agentIds.contains(agentId) {
+            timelineFetchTasks.removeValue(forKey: agentId)?.cancel()
+            pendingTimelineStreams.removeValue(forKey: agentId)
+        }
+        seededTimelineAgentIds.formIntersection(agentIds)
+        scheduleTimelineSync()
     }
 
     // MARK: - Status
@@ -103,7 +149,9 @@ public final class HostConnection: HostConnecting {
         case .connected:
             requestSeed()
         case .disconnected(let reason):
+            pendingSeed = nil
             clearSeedRetry()
+            resetTimelineState()
             if let reason, Self.authRejectionReasons.contains(reason) {
                 sink.setStatus(entry.id, .unauthorized)
                 stopRetrying()
@@ -111,7 +159,9 @@ public final class HostConnection: HostConnecting {
             }
             sink.setStatus(entry.id, .disconnected)
         case .disposed:
+            pendingSeed = nil
             clearSeedRetry()
+            resetTimelineState()
             sink.setStatus(entry.id, .disconnected)
         }
     }
@@ -121,6 +171,7 @@ public final class HostConnection: HostConnecting {
     private func stopRetrying() {
         guard !closed else { return }
         closed = true
+        pendingSeed = nil
         clearSeedRetry()
         unsubscribeAll()
         session.close()
@@ -133,13 +184,18 @@ public final class HostConnection: HostConnecting {
     /// because the app cannot vouch for agents it never fetched.
     private func requestSeed() {
         clearSeedRetry()
+        let seed = Seed()
+        pendingSeed = seed
         // Deferred so seeding never re-enters the session from inside its own listener.
         Task { [weak self] in
-            guard let self, !self.closed, self.session.connectionState == .connected else { return }
+            guard let self, self.pendingSeed?.id == seed.id else { return }
+            defer {
+                if self.pendingSeed?.id == seed.id { self.pendingSeed = nil }
+            }
             do {
-                try await self.seed()
+                try await self.seed(id: seed.id)
             } catch {
-                guard !self.closed else { return }
+                guard self.pendingSeed?.id == seed.id else { return }
                 self.sink.setStatus(self.entry.id, .disconnected)
                 guard self.session.connectionState == .connected else { return }
                 self.seedRetryTask = Task { [weak self] in
@@ -156,30 +212,119 @@ public final class HostConnection: HostConnecting {
         }
     }
 
-    private func seed() async throws {
-        // `status_priority` ascending puts the agents that drive the icon at the
-        // front of a capped page; `updated_at` is the daemon's default tiebreaker.
-        let agents = try await session.fetchAgents(FetchAgentsOptions(
+    private func seed(id: UUID) async throws {
+        var options = FetchAgentsOptions(
             sort: [SortKey(key: "status_priority", direction: "asc"), SortKey(key: "updated_at", direction: "desc")],
             pageLimit: Self.agentPageLimit,
             subscribe: true
-        ))
-        // No secondary key: the daemon's own ordering decides the rest.
+        )
+        var page = try await session.fetchAgents(options)
+        var agents = page.entries.map(\.agent)
+        var seenCursors: Set<String> = []
+        var agentsTruncated = false
+        while page.pageInfo.hasMore {
+            guard !closed, pendingSeed?.id == id else { return }
+            guard let cursor = page.pageInfo.nextCursor, seenCursors.insert(cursor).inserted else {
+                agentsTruncated = true
+                break
+            }
+            options.cursor = cursor
+            options.subscribe = false
+            do {
+                page = try await session.fetchAgents(options)
+                agents.append(contentsOf: page.entries.map(\.agent))
+            } catch {
+                agentsTruncated = true
+                break
+            }
+        }
+
+        guard !closed, pendingSeed?.id == id else { return }
         let workspaces = try await session.fetchWorkspaces(FetchWorkspacesOptions(
             sort: [SortKey(key: "status_priority", direction: "asc")],
             pageLimit: Self.workspacePageLimit,
             subscribe: true
         ))
-        guard !closed else { return }
-        // Both lists land together, after both fetches resolved. Caps are
-        // visible, never silent: `hasMore` rides through as `truncated`.
-        sink.seedAgents(entry.id, agents.entries.map(\.agent), truncated: agents.pageInfo.hasMore)
+        guard !closed, let updates = pendingSeed, updates.id == id else { return }
+        sink.seedAgents(entry.id, agents, truncated: agentsTruncated)
         sink.seedWorkspaces(entry.id, workspaces.entries, truncated: workspaces.pageInfo.hasMore)
+        for update in updates.agentUpdates { sink.applyAgentUpdate(entry.id, update) }
+        for update in updates.workspaceUpdates { sink.applyWorkspaceUpdate(entry.id, update) }
         if let info = session.lastServerInfo {
             sink.setServerId(entry.id, info.serverId)
             sink.setHostname(entry.id, info.hostname)
         }
         sink.setStatus(entry.id, .connected)
+        scheduleTimelineSync(force: true)
+    }
+
+    private func scheduleTimelineSync(force: Bool = false) {
+        guard !closed, session.connectionState == .connected, pendingSeed == nil else { return }
+        if desiredTimelineAgentIds.isEmpty && appliedTimelineAgentIds.isEmpty { return }
+        if !force, desiredTimelineAgentIds == appliedTimelineAgentIds, desiredTimelineAgentIds.isSubset(of: seededTimelineAgentIds) {
+            return
+        }
+        timelineSyncTask?.cancel()
+        let targetIds = desiredTimelineAgentIds
+        timelineSyncTask = Task { [weak self] in
+            guard let self, !self.closed, self.session.connectionState == .connected else { return }
+            let sorted = targetIds.sorted()
+            if force || targetIds != self.appliedTimelineAgentIds {
+                do {
+                    _ = try await self.session.setAgentTimelineSubscription(agentIds: sorted)
+                    guard !Task.isCancelled, !self.closed else { return }
+                    self.appliedTimelineAgentIds = targetIds
+                } catch {
+                    return
+                }
+            }
+            for agentId in sorted where !self.seededTimelineAgentIds.contains(agentId) && self.timelineFetchTasks[agentId] == nil {
+                self.startTimelineSeed(for: agentId)
+            }
+        }
+    }
+
+    private func startTimelineSeed(for agentId: String) {
+        pendingTimelineStreams[agentId] = []
+        timelineFetchTasks[agentId] = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.timelineFetchTasks.removeValue(forKey: agentId)
+            }
+            do {
+                let response = try await self.session.fetchAgentTimeline(agentId: agentId, limit: Self.timelineSeedLimit)
+                guard !Task.isCancelled, !self.closed, self.desiredTimelineAgentIds.contains(agentId) else {
+                    self.pendingTimelineStreams.removeValue(forKey: agentId)
+                    return
+                }
+                self.seededTimelineAgentIds.insert(agentId)
+                let buffered = self.pendingTimelineStreams.removeValue(forKey: agentId) ?? []
+                if response.error == nil {
+                    self.sink.seedAgentTimeline(self.entry.id, agentId: agentId, items: response.items)
+                }
+                for stream in buffered {
+                    self.sink.applyAgentStream(self.entry.id, stream)
+                }
+            } catch {
+                let buffered = self.pendingTimelineStreams.removeValue(forKey: agentId) ?? []
+                guard !Task.isCancelled, !self.closed, self.desiredTimelineAgentIds.contains(agentId) else { return }
+                // Even if initial tail fetch fails (e.g. older daemon), still flush
+                // live stream events so real-time updates work.
+                for stream in buffered {
+                    self.sink.applyAgentStream(self.entry.id, stream)
+                }
+            }
+        }
+    }
+
+    private func resetTimelineState() {
+        timelineSyncTask?.cancel()
+        timelineSyncTask = nil
+        for task in timelineFetchTasks.values { task.cancel() }
+        timelineFetchTasks.removeAll()
+        pendingTimelineStreams.removeAll()
+        appliedTimelineAgentIds.removeAll()
+        seededTimelineAgentIds.removeAll()
     }
 
     private func clearSeedRetry() {
@@ -190,9 +335,11 @@ public final class HostConnection: HostConnecting {
     private func unsubscribeAll() {
         unsubscribeStatus?()
         unsubscribeAgents?()
+        unsubscribeAgentStreams?()
         unsubscribeWorkspaces?()
         unsubscribeStatus = nil
         unsubscribeAgents = nil
+        unsubscribeAgentStreams = nil
         unsubscribeWorkspaces = nil
     }
 }

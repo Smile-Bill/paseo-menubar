@@ -1,5 +1,7 @@
 # Paseo Icon
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 A menu-bar indicator for [Paseo](https://paseo.sh) workspaces on macOS. It shows
 which of your workspaces need input, failed, are ready to review, or are still
 working, and lets you jump straight to one from the tray — no window, no dock icon.
@@ -9,9 +11,9 @@ Licensed under AGPL-3.0-or-later. See [LICENSE](LICENSE).
 ## What it looks like
 
 The tray icon is whichever bucket is most urgent across every host you watch,
-badged with how many workspaces are in it. The menu groups the workspaces the
-same way the Paseo sidebar does — **Needs input**, **Failed**, **Ready to
-review**, **Working**, **Done** — and clicking a row opens it in Paseo.
+badged with how many entries need you. The panel groups the work into three
+layers — **Needs you**, the running sessions, **Done** — and clicking a row
+opens it in Paseo.
 
 <table>
 <tr>
@@ -26,9 +28,19 @@ review**, **Working**, **Done** — and clicking a row opens it in Paseo.
 </tr>
 </table>
 
-Only **Needs input**, **Failed**, and **Ready to review** are counted, so the
-badge disappears once the remaining work is just running or done. Click any
-screenshot for a full-size copy.
+The **Needs you** list gathers every workspace waiting on input, failed, or
+ready to review, together with finished conversations Paseo still marks
+unread, ranked most urgent first — input, then failure, then finished. A
+finished conversation and its workspace's ready-to-review row are the same
+fact seen from two sides, so the list carries it once, under the
+conversation's own name: that is the click that opens it and clears the
+unread flag. The rows carry the mark of what is being asked — a hand for
+input, a cross for a failure, a green check for a finished conversation — so
+the grouping costs no information. Click any screenshot for a full-size copy.
+
+The running sessions follow beneath the list, each showing what its agent is
+doing right now, and **Done** is a collapsible section that starts collapsed —
+click its heading to expand or fold it away.
 
 Below the workspaces, each host reports whether it is connected, so a daemon
 that has gone away is visible rather than silently missing.
@@ -45,8 +57,8 @@ Builds are Apple Silicon only and need macOS 14 or later. The app and the disk i
 are both signed and notarized, so Gatekeeper opens it without a right-click detour.
 
 To remove it, `brew uninstall --cask paseo-menubar` — or `--zap` instead of
-`--cask` to take its own preferences with it. Paseo Icon stores no host
-credentials of its own.
+`--cask` to take its own preferences with it. Use **Remove Saved Password** in the
+tray to delete a password you saved in Keychain.
 
 ## Requirements
 
@@ -62,10 +74,41 @@ sidebar shows, with the credentials the app already holds. Pair a host in the
 Paseo app and it appears in the menu bar within a moment; remove it there and
 it goes away.
 
+For a direct connection, expand the host summary and choose **Daemon password…**
+under the host. **Save and Retry** saves the password in macOS Keychain and
+reconnects that host. The saved password takes precedence for that host and
+endpoint. **Remove Saved Password** restores the desktop app credential.
+
 If the tray shows **No hosts yet**, the desktop app has no hosts paired. If it
 shows a configuration error naming the Paseo app, the app is not installed or
 its storage could not be read; the row opens the app, which is where every
 one of those is fixed.
+
+## Menu bar display
+
+The bell and sneaker counts show how many entries the Needs you list holds and
+how many sessions are running. The menu bar display picker can show counts
+alone, cycle through every running session, or cycle through sessions selected
+in the panel. Click a session in the panel to open it in Paseo.
+
+When a running session is on the menu bar, the label shows what that session is
+doing right now rather than its name: the tool call in flight (**Running
+`npm test`**, **Reading `MenuBarLabel.swift`**, **Editing…**, **Searching…**),
+or, when no tool is running, the latest model output as it streams in, or the
+plan step currently under way. The agent's thinking is never shown; if a turn
+has just started and has produced nothing yet, the label falls back to the
+session name until output arrives. Workspace rows in the panel keep the session
+name and show the same live content as a dim subtitle beneath it.
+
+The live feed is subscribed only for the session the menu bar is actually
+displaying — switching the display to counts alone unsubscribes, so idling
+costs nothing.
+
+The interface follows macOS language preferences. English and Simplified Chinese
+are bundled. To add a language, copy the English `Localizable.strings` catalog
+under `PaseoIconCore/Resources` to the new language's `.lproj` directory, translate
+the values, and add its language identifier to `CFBundleLocalizations` in
+`scripts/native-bundle.mjs`.
 
 ## Development
 

@@ -26,14 +26,14 @@ public enum Binary {
         var cursor = pos
         while true {
             guard cursor >= 0, cursor < buf.count else {
-                throw BinaryError.varintPastEnd("varint32 ran past end of buffer")
+                throw BinaryError.varintPastEnd(L10n.text("varint32 ran past end of buffer"))
             }
             let byte = buf[cursor]
             cursor += 1
             result |= UInt32(byte & 0x7f) << shift
             if byte & 0x80 == 0 { break }
             shift += 7
-            if shift > 28 { throw BinaryError.varintTooLong("varint32 is longer than 5 bytes") }
+            if shift > 28 { throw BinaryError.varintTooLong(L10n.text("varint32 is longer than 5 bytes")) }
         }
         return (result, cursor)
     }
@@ -46,14 +46,14 @@ public enum Binary {
         var cursor = pos
         while true {
             guard cursor >= 0, cursor < buf.count else {
-                throw BinaryError.varintPastEnd("varint64 ran past end of buffer")
+                throw BinaryError.varintPastEnd(L10n.text("varint64 ran past end of buffer"))
             }
             let byte = buf[cursor]
             cursor += 1
             result |= UInt64(byte & 0x7f) << shift
             if byte & 0x80 == 0 { break }
             shift += 7
-            if shift > 63 { throw BinaryError.varintTooLong("varint64 is longer than 10 bytes") }
+            if shift > 63 { throw BinaryError.varintTooLong(L10n.text("varint64 is longer than 10 bytes")) }
         }
         return (result, cursor)
     }

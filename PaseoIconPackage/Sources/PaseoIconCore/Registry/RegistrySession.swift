@@ -7,7 +7,7 @@ import Foundation
 /// with.
 @MainActor
 public final class RegistrySession {
-    public static let noHostsMessage = "No hosts yet. Pair a host in the Paseo app."
+    public static let noHostsMessage = L10n.text("No hosts yet. Pair a host in the Paseo app.")
 
     private let readRegistry: () async throws -> RegistrySnapshot?
     private let watch: (@escaping () -> Void) -> () -> Void
@@ -116,7 +116,7 @@ public final class RegistrySession {
     }
 
     private static func describeUnusableHosts(_ failures: [String]) -> String {
-        "These hosts could not be used:\n\n\(failures.joined(separator: "\n"))"
+        L10n.format("These hosts could not be used:\n\n%@", failures.joined(separator: "\n"))
     }
 
     private func refreshConfigError() {
@@ -164,7 +164,7 @@ public final class RegistrySession {
         do {
             config = try AppConfig.validate(hosts: hosts)
         } catch {
-            problems.append("The Paseo app's host list could not be used:\n\n\(errorText(error))")
+            problems.append(L10n.format("The Paseo app's host list could not be used:\n\n%@", errorText(error)))
             registryError = problems.joined(separator: "\n\n")
             refreshConfigError()
             return
@@ -183,7 +183,7 @@ public final class RegistrySession {
         } catch {
             // The fleet may be half torn down, so nothing counts as applied any more.
             appliedFingerprint = nil
-            problems.append("The hosts could not be applied:\n\n\(errorText(error))")
+            problems.append(L10n.format("The hosts could not be applied:\n\n%@", errorText(error)))
             registryError = problems.joined(separator: "\n\n")
             refreshConfigError()
         }

@@ -113,6 +113,7 @@ public final class DaemonSession {
     private var pendingRequests: [String: PendingRequest] = [:]
     private var statusListeners: [UUID: (ConnectionState) -> Void] = [:]
     private var agentListeners: [UUID: (AgentUpdate) -> Void] = [:]
+    private var streamListeners: [UUID: (AgentStreamMessage) -> Void] = [:]
     private var workspaceListeners: [UUID: (WorkspaceUpdate) -> Void] = [:]
 
     public init(config: DaemonSessionConfig, transportFactory: @escaping TransportFactory, clock: any Clock<Duration>) {
@@ -160,6 +161,12 @@ public final class DaemonSession {
         return { [weak self] in self?.agentListeners[id] = nil }
     }
 
+    public func onAgentStream(_ listener: @escaping (AgentStreamMessage) -> Void) -> () -> Void {
+        let id = UUID()
+        streamListeners[id] = listener
+        return { [weak self] in self?.streamListeners[id] = nil }
+    }
+
     public func onWorkspaceUpdate(_ listener: @escaping (WorkspaceUpdate) -> Void) -> () -> Void {
         let id = UUID()
         workspaceListeners[id] = listener
@@ -174,7 +181,7 @@ public final class DaemonSession {
             type: "fetch_agents_request",
             requestId: requestId,
             sort: options.sort,
-            page: .init(limit: options.pageLimit),
+            page: .init(limit: options.pageLimit, cursor: options.cursor),
             subscribe: options.subscribe ? EmptyObject() : nil
         )
         let payload = try await sendRequest(message, requestId: requestId, expectedType: "fetch_agents_response")
@@ -187,11 +194,40 @@ public final class DaemonSession {
             type: "fetch_workspaces_request",
             requestId: requestId,
             sort: options.sort,
-            page: .init(limit: options.pageLimit),
+            page: .init(limit: options.pageLimit, cursor: options.cursor),
             subscribe: options.subscribe ? EmptyObject() : nil
         )
         let payload = try await sendRequest(message, requestId: requestId, expectedType: "fetch_workspaces_response")
         return try JSONDecoder().decode(FetchWorkspacesResponsePayload.self, from: payload)
+    }
+
+    @discardableResult
+    public func setAgentTimelineSubscription(agentIds: [String]) async throws -> SetAgentTimelineSubscriptionResponsePayload {
+        let requestId = Self.makeRequestId()
+        let message = SetAgentTimelineSubscriptionRequestMessage(agentIds: agentIds, requestId: requestId)
+        let payload = try await sendRequest(
+            message,
+            requestId: requestId,
+            expectedType: "agent.timeline.set_subscription.response"
+        )
+        return try JSONDecoder().decode(SetAgentTimelineSubscriptionResponsePayload.self, from: payload)
+    }
+
+    public func fetchAgentTimeline(agentId: String, limit: Int = 20) async throws -> FetchAgentTimelineResponsePayload {
+        let requestId = Self.makeRequestId()
+        let message = FetchAgentTimelineRequestMessage(
+            agentId: agentId,
+            requestId: requestId,
+            direction: "tail",
+            limit: limit,
+            projection: "projected"
+        )
+        let payload = try await sendRequest(
+            message,
+            requestId: requestId,
+            expectedType: "fetch_agent_timeline_response"
+        )
+        return try FetchAgentTimelineResponsePayload.parse(from: payload)
     }
 
     // MARK: - Connecting
@@ -306,6 +342,8 @@ public final class DaemonSession {
             }
         case .agentUpdate(let update):
             for listener in agentListeners.values { listener(update) }
+        case .agentStream(let stream):
+            for listener in streamListeners.values { listener(stream) }
         case .workspaceUpdate(let update):
             for listener in workspaceListeners.values { listener(update) }
         case .response(let requestId, let type, let payload):
