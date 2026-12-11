@@ -116,6 +116,51 @@ struct SessionPanel: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, MenuMetrics.rowInset + MenuMetrics.outerPadding)
             }
+
+            // Completed unread conversations: shown directly so users can jump
+            // straight to finished sessions even when multiple agents share a
+            // workspace or other sections are collapsed.
+            if !coordinator.model.unreadCompletedSessions.isEmpty {
+                let unreadSessions = coordinator.model.unreadCompletedSessions
+                let visibleLimit = 15
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.green)
+                        Text(L10n.text("Completed unread"))
+                            .font(MenuMetrics.hostFont.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, MenuMetrics.rowInset + MenuMetrics.outerPadding)
+                    .padding(.top, coordinator.model.runningSessions.isEmpty ? 0 : 4)
+                    .padding(.bottom, 1)
+
+                    ForEach(Array(unreadSessions.prefix(visibleLimit))) { session in
+                        UnreadSessionRow(
+                            session: session,
+                            onOpen: {
+                                dismiss()
+                                Task { @MainActor in coordinator.openWorkspace(session.target) }
+                            }
+                        )
+                    }
+
+                    if unreadSessions.count > visibleLimit {
+                        Button {
+                            dismiss()
+                            Task { @MainActor in coordinator.openApp() }
+                        } label: {
+                            Text(L10n.format("…and %@ more", unreadSessions.count - visibleLimit))
+                                .font(MenuMetrics.hostFont)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, MenuMetrics.rowInset + MenuMetrics.outerPadding)
+                                .padding(.vertical, 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
         .padding(.vertical, 6)
     }
@@ -189,18 +234,32 @@ private struct RunningSessionRow: View {
 
             Button(action: onOpen) {
                 HStack(spacing: 6) {
-                    Text(session.title)
-                        .font(MenuMetrics.font)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(session.title)
+                                .font(MenuMetrics.font)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
 
-                    if let host = session.target.hostLabel {
-                        Text(host)
-                            .font(MenuMetrics.hostFont)
-                            .foregroundStyle(hovering
-                                ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor).opacity(0.75))
-                                : AnyShapeStyle(.secondary))
-                            .lineLimit(1)
+                            if let host = session.target.hostLabel {
+                                Text(host)
+                                    .font(MenuMetrics.hostFont)
+                                    .foregroundStyle(hovering
+                                        ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor).opacity(0.75))
+                                        : AnyShapeStyle(.secondary))
+                                    .lineLimit(1)
+                            }
+                        }
+
+                        if let live = session.liveActivity, !live.isEmpty, live != session.title {
+                            Text(live)
+                                .font(MenuMetrics.hostFont)
+                                .foregroundStyle(hovering
+                                    ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor).opacity(0.82))
+                                    : AnyShapeStyle(.secondary))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                     }
 
                     Spacer(minLength: 4)
@@ -219,9 +278,68 @@ private struct RunningSessionRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(session.title)
+            .help(session.liveActivity.map { $0 == session.title ? session.title : "\(session.title)\n\($0)" } ?? session.title)
         }
         .padding(.horizontal, MenuMetrics.rowInset)
+        .foregroundStyle(hovering ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor)) : AnyShapeStyle(.primary))
+        .background(
+            RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius)
+                .fill(hovering ? Color(nsColor: .selectedContentBackgroundColor) : .clear)
+        )
+        .padding(.horizontal, MenuMetrics.outerPadding)
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct UnreadSessionRow: View {
+    let session: TrayCompletedSession
+    let onOpen: () -> Void
+    @State private var hovering = false
+
+    private var subtitleSuffix: String? {
+        var parts: [String] = []
+        if let workspace = session.workspaceName, !workspace.isEmpty, workspace != session.title {
+            parts.append(workspace)
+        }
+        if let host = session.target.hostLabel, !host.isEmpty {
+            parts.append(host)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(hovering
+                        ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor))
+                        : AnyShapeStyle(Color.green))
+
+                Text(session.title)
+                    .font(MenuMetrics.font)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                if let suffix = subtitleSuffix {
+                    Text("· \(suffix)")
+                        .font(MenuMetrics.hostFont)
+                        .foregroundStyle(hovering
+                            ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor).opacity(0.75))
+                            : AnyShapeStyle(.secondary))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
+                Spacer(minLength: 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MenuMetrics.rowInset)
+            .padding(.vertical, MenuMetrics.rowSpacing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(subtitleSuffix.map { "\(session.title)\n\($0)" } ?? session.title)
         .foregroundStyle(hovering ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor)) : AnyShapeStyle(.primary))
         .background(
             RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius)

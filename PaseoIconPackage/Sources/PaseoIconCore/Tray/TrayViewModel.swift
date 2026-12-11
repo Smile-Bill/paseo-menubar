@@ -34,6 +34,40 @@ public struct TrayWorkspaceRow: Equatable, Sendable, Identifiable {
 public struct TrayRunningSession: Equatable, Sendable, Identifiable {
     public let target: TrayWorkspaceRow
     public let title: String
+    /// Current live execution summary (active tool / step / latest output),
+    /// or nil when not yet available for the current turn.
+    public let liveActivity: String?
+
+    public init(target: TrayWorkspaceRow, title: String, liveActivity: String? = nil) {
+        self.target = target
+        self.title = title
+        self.liveActivity = liveActivity
+    }
+
+    /// Pure live execution content for the menu bar ticker, falling back to
+    /// the session title before any live content arrives.
+    public var menuBarText: String {
+        if let liveActivity, !liveActivity.isEmpty {
+            return liveActivity
+        }
+        return title
+    }
+
+    public var id: String { "\(target.hostId.count):\(target.hostId)\(target.agentId ?? "")" }
+}
+
+public struct TrayCompletedSession: Equatable, Sendable, Identifiable {
+    public let target: TrayWorkspaceRow
+    public let title: String
+    public let workspaceName: String?
+    public let updatedAt: String
+
+    public init(target: TrayWorkspaceRow, title: String, workspaceName: String? = nil, updatedAt: String = "") {
+        self.target = target
+        self.title = title
+        self.workspaceName = workspaceName
+        self.updatedAt = updatedAt
+    }
 
     public var id: String { "\(target.hostId.count):\(target.hostId)\(target.agentId ?? "")" }
 }
@@ -58,6 +92,7 @@ public struct TrayHostStatus: Equatable, Sendable, Identifiable {
 public struct TrayViewModel: Equatable, Sendable {
     public let icon: TrayIconState
     public let runningSessions: [TrayRunningSession]
+    public let unreadCompletedSessions: [TrayCompletedSession]
     public let unreadCompletionCount: Int
 
     public var sessionCountsIncomplete: Bool {
@@ -101,11 +136,13 @@ public struct TrayViewModel: Equatable, Sendable {
         configError: String?,
         unknownStates: [String: Int] = [:],
         runningSessions: [TrayRunningSession] = [],
-        unreadCompletionCount: Int = 0
+        unreadCompletedSessions: [TrayCompletedSession] = [],
+        unreadCompletionCount: Int? = nil
     ) {
         self.icon = icon
         self.runningSessions = runningSessions
-        self.unreadCompletionCount = unreadCompletionCount
+        self.unreadCompletedSessions = unreadCompletedSessions
+        self.unreadCompletionCount = unreadCompletionCount ?? unreadCompletedSessions.count
         self.count = count
         self.sections = sections
         self.hostStatuses = hostStatuses
@@ -164,7 +201,7 @@ public enum TrayViewModelBuilder {
         var unknownStates: [String: Int] = [:]
         var counted = 0
         var running: [TrayRunningSession] = []
-        var unreadCompletions = 0
+        var unreadCompleted: [TrayCompletedSession] = []
 
         for host in live {
             let agents = agentsByWorkspace(host.agents)
@@ -181,9 +218,25 @@ public enum TrayViewModelBuilder {
                         agentId: agent.id, label: label, projectName: workspace?.projectDisplayName ?? "",
                         hostLabel: showHostLabel ? hostName : nil
                     )
-                    running.append(TrayRunningSession(target: target, title: label))
+                    running.append(TrayRunningSession(
+                        target: target,
+                        title: label,
+                        liveActivity: host.agentLiveActivities[agent.id]
+                    ))
                 } else if agent.status == "idle", agent.requiresAttention == true, agent.attentionReason == "finished" {
-                    unreadCompletions += 1
+                    let title = agent.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let label = title.flatMap { $0.isEmpty ? nil : $0 } ?? workspace?.name ?? L10n.text("Untitled session")
+                    let target = TrayWorkspaceRow(
+                        hostId: host.hostId, serverId: host.serverId, workspaceId: agent.workspaceId ?? "",
+                        agentId: agent.id, label: label, projectName: workspace?.projectDisplayName ?? "",
+                        hostLabel: showHostLabel ? hostName : nil
+                    )
+                    unreadCompleted.append(TrayCompletedSession(
+                        target: target,
+                        title: label,
+                        workspaceName: workspace?.name,
+                        updatedAt: agent.updatedAt
+                    ))
                 }
             }
             for workspace in host.workspaces {
@@ -235,7 +288,10 @@ public enum TrayViewModelBuilder {
             // state needs attention is exactly what this build cannot know.
             unknownStates: unknownStates,
             runningSessions: running.sorted { $0.id < $1.id },
-            unreadCompletionCount: unreadCompletions
+            unreadCompletedSessions: unreadCompleted.sorted {
+                if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+                return $0.id < $1.id
+            }
         )
     }
 

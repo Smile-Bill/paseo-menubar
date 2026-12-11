@@ -92,9 +92,24 @@ final class MenuBarDisplayState {
         }
 
         let newSession = activeSession()
-        if oldIds != newIds || oldSession?.title != newSession?.title {
+        let oldText = oldSession?.menuBarText
+        let newText = newSession?.menuBarText
+        if oldIds != newIds || oldSession?.id != newSession?.id {
             scrollOffset = 0
             restartTicker()
+        } else if oldText != newText {
+            if let oldText, let newText, newText.hasPrefix(oldText) {
+                let travel = MenuBarRenderer.scrollTravel(for: newText)
+                if !paused, !reduceMotion, travel > 1 {
+                    scrollOffset = travel
+                    restartTicker(initialStreamingFollow: true)
+                } else {
+                    renderNow()
+                }
+            } else {
+                scrollOffset = 0
+                restartTicker()
+            }
         } else {
             renderNow()
         }
@@ -125,11 +140,11 @@ final class MenuBarDisplayState {
 
     private func renderNow() {
         let session = activeSession()
-        let maxCarouselWidth = sessions.map { MenuBarRenderer.titleWidth(for: $0.title) }.max()
+        let maxCarouselWidth = sessions.map { MenuBarRenderer.titleWidth(for: $0.menuBarText) }.max()
         image = MenuBarRenderer.render(
             model: model,
             session: session,
-            titleBoxWidth: maxCarouselWidth.map { min(max(ceil($0), 24), MenuBarRenderer.maxTitleWidth) },
+            titleBoxWidth: maxCarouselWidth.map { min(max(ceil($0), 88), MenuBarRenderer.maxTitleWidth) },
             scrollOffset: paused || reduceMotion ? 0 : scrollOffset
         )
         updateAccessibility(session: session)
@@ -148,32 +163,46 @@ final class MenuBarDisplayState {
         ].compactMap { $0 }
 
         let nextLabel = ([summary] + warnings).joined(separator: " · ")
-        let nextValue = session?.title ?? ""
-        let nextHelp = ([summary, session?.title].compactMap { $0 } + warnings).joined(separator: "\n")
+        let nextValue = session?.menuBarText ?? ""
+        var helpLines = [summary]
+        if let session {
+            if let live = session.liveActivity, !live.isEmpty, live != session.title {
+                helpLines.append(live)
+                helpLines.append(session.title)
+            } else {
+                helpLines.append(session.title)
+            }
+        }
+        helpLines.append(contentsOf: warnings)
+        let nextHelp = helpLines.joined(separator: "\n")
 
         if accessibilityLabel != nextLabel { accessibilityLabel = nextLabel }
         if accessibilityValue != nextValue { accessibilityValue = nextValue }
         if helpText != nextHelp { helpText = nextHelp }
     }
 
-    private func restartTicker() {
+    private func restartTicker(initialStreamingFollow: Bool = false) {
         tickerTask?.cancel()
         tickerTask = nil
         renderNow()
 
         guard !paused, !sessions.isEmpty else { return }
         let session = activeSession()
-        let travel = session.map { MenuBarRenderer.scrollTravel(for: $0.title) } ?? 0
+        let travel = session.map { MenuBarRenderer.scrollTravel(for: $0.menuBarText) } ?? 0
         let needsScroll = !reduceMotion && travel > 1
         guard sessions.count > 1 || needsScroll else { return }
 
         tickerTask = Task { @MainActor [weak self] in
+            var followingTail = initialStreamingFollow
             while !Task.isCancelled {
                 guard let self, !self.paused, !self.sessions.isEmpty else { return }
                 let current = self.activeSession()
-                let currentTravel = current.map { MenuBarRenderer.scrollTravel(for: $0.title) } ?? 0
+                let currentTravel = current.map { MenuBarRenderer.scrollTravel(for: $0.menuBarText) } ?? 0
 
-                if !self.reduceMotion, currentTravel > 1 {
+                if followingTail {
+                    followingTail = false
+                    if !(await Self.sleep(seconds: Self.endPauseSeconds)) { return }
+                } else if !self.reduceMotion, currentTravel > 1 {
                     self.scrollOffset = 0
                     self.renderNow()
                     if !(await Self.sleep(seconds: Self.startPauseSeconds)) { return }
@@ -233,7 +262,7 @@ final class MenuBarDisplayState {
 /// lyric-style title strip.
 @MainActor
 enum MenuBarRenderer {
-    static let maxTitleWidth: CGFloat = 136
+    static let maxTitleWidth: CGFloat = 168
     private static let height: CGFloat = 18
     private static let logoSize: CGFloat = 15
     private static let runningIconSize: CGFloat = 13
@@ -295,8 +324,8 @@ enum MenuBarRenderer {
         let titleRegionWidth: CGFloat
         if let session {
             // Keep width steady across cycling sessions while staying compact
-            // when all active titles are short.
-            titleRegionWidth = titleBoxWidth ?? min(max(ceil(titleWidth(for: session.title)), 24), maxTitleWidth)
+            // when all active items are short.
+            titleRegionWidth = titleBoxWidth ?? min(max(ceil(titleWidth(for: session.menuBarText)), 88), maxTitleWidth)
             totalWidth += 6.5 + 1 + 6.5 + titleRegionWidth
         } else {
             titleRegionWidth = 0
@@ -388,7 +417,7 @@ enum MenuBarRenderer {
                 x += 1 + 6.5
 
                 let titleRect = CGRect(x: x, y: 0, width: titleRegionWidth, height: height)
-                let text = session.title as NSString
+                let text = session.menuBarText as NSString
                 let attrs: [NSAttributedString.Key: Any] = [
                     .font: titleFont,
                     .foregroundColor: NSColor.black.withAlphaComponent(0.95)

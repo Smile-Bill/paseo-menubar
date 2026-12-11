@@ -17,6 +17,8 @@ struct MenuContent: View {
     /// Shows or hides the per-host rows. The state lives in the scene, so it
     /// survives the panel closing; which rows exist is still `MenuModel`'s call.
     let toggleHosts: () -> Void
+    /// Shows or hides the completed (`Done`) workspace rows.
+    let toggleDone: () -> Void
 
     /// Closes the panel. Actions that take the user elsewhere call it, the way
     /// clicking a menu row used to close the menu. Opening Paseo also makes the
@@ -56,7 +58,12 @@ struct MenuContent: View {
         .background(PanelResizer(trigger: PanelResizeTrigger(
             items: items,
             displayMode: coordinator.sessionDisplayMode,
-            runningCount: coordinator.model.runningSessions.count
+            runningCount: coordinator.model.runningSessions.count,
+            unreadCount: coordinator.model.unreadCompletedSessions.count,
+            runningLiveFlags: coordinator.model.runningSessions.map {
+                if let live = $0.liveActivity, !live.isEmpty, live != $0.title { return true }
+                return false
+            }
         )))
         // Two layouts, and the menu needs both.
         //
@@ -103,6 +110,25 @@ struct MenuContent: View {
                         .foregroundStyle(.primary)
                 }
             }
+
+        case .collapsibleSectionHeading(let bucket, let label, let count, let expanded):
+            MenuActionRow(action: toggleDone) { hovering in
+                HStack(spacing: MenuMetrics.iconSpacing) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 10, alignment: .center)
+                    glyph(bucket)
+                    Text(label)
+                        .font(MenuMetrics.boldFont)
+                    Text(count, format: .number)
+                        .font(MenuMetrics.hostFont.monospacedDigit())
+                        .foregroundStyle(hovering
+                            ? AnyShapeStyle(Color(nsColor: .selectedMenuItemTextColor).opacity(0.8))
+                            : AnyShapeStyle(.secondary))
+                }
+            }
+            .accessibilityValue(expanded ? L10n.text("Expanded") : L10n.text("Collapsed"))
+            .accessibilityHint(expanded ? L10n.text("Hides completed workspaces") : L10n.text("Shows completed workspaces"))
 
         case .workspace(let row, let label):
             MenuActionRow {
@@ -297,6 +323,8 @@ struct PanelResizeTrigger: Equatable {
     let items: [MenuItem]
     let displayMode: SessionDisplayMode
     let runningCount: Int
+    let unreadCount: Int
+    let runningLiveFlags: [Bool]
 }
 
 struct PanelResizer: NSViewRepresentable {

@@ -10,6 +10,7 @@ import Foundation
 public final class HostConnection: HostConnecting {
     public static let agentPageLimit = 200
     public static let workspacePageLimit = 200
+    public static let timelineSeedLimit = 20
     public static let seedRetryDelay: Duration = .seconds(2)
     /// The protocol series this client mirrors; sent as `appVersion` in `hello`.
     public static let advertisedAppVersion = "0.4.0"
@@ -31,8 +32,15 @@ public final class HostConnection: HostConnecting {
     private var pendingSeed: Seed?
     private var closed = false
     private var seedRetryTask: Task<Void, Never>?
+    private var desiredTimelineAgentIds: Set<String> = []
+    private var appliedTimelineAgentIds: Set<String> = []
+    private var seededTimelineAgentIds: Set<String> = []
+    private var pendingTimelineStreams: [String: [AgentStreamMessage]] = [:]
+    private var timelineSyncTask: Task<Void, Never>?
+    private var timelineFetchTasks: [String: Task<Void, Never>] = [:]
     private var unsubscribeStatus: (() -> Void)?
     private var unsubscribeAgents: (() -> Void)?
+    private var unsubscribeAgentStreams: (() -> Void)?
     private var unsubscribeWorkspaces: (() -> Void)?
 
     /// Throws before the host is registered with the sink when the entry cannot
@@ -55,6 +63,14 @@ public final class HostConnection: HostConnecting {
                 self.pendingSeed?.agentUpdates.append(update)
             } else {
                 self.sink.applyAgentUpdate(self.entry.id, update)
+            }
+        }
+        unsubscribeAgentStreams = session.onAgentStream { [weak self] message in
+            guard let self, !self.closed else { return }
+            if self.pendingTimelineStreams[message.agentId] != nil {
+                self.pendingTimelineStreams[message.agentId]?.append(message)
+            } else if self.desiredTimelineAgentIds.contains(message.agentId) {
+                self.sink.applyAgentStream(self.entry.id, message)
             }
         }
         unsubscribeWorkspaces = session.onWorkspaceUpdate { [weak self] update in
@@ -102,9 +118,23 @@ public final class HostConnection: HostConnecting {
         closed = true
         pendingSeed = nil
         clearSeedRetry()
+        resetTimelineState()
         unsubscribeAll()
         session.close()
         sink.removeHost(entry.id)
+    }
+
+    public func setTimelineSubscription(_ agentIds: Set<String>) {
+        guard !closed else { return }
+        guard desiredTimelineAgentIds != agentIds else { return }
+        desiredTimelineAgentIds = agentIds
+        // Cancel fetches for agents no longer desired.
+        for agentId in Array(timelineFetchTasks.keys) where !agentIds.contains(agentId) {
+            timelineFetchTasks.removeValue(forKey: agentId)?.cancel()
+            pendingTimelineStreams.removeValue(forKey: agentId)
+        }
+        seededTimelineAgentIds.formIntersection(agentIds)
+        scheduleTimelineSync()
     }
 
     // MARK: - Status
@@ -121,6 +151,7 @@ public final class HostConnection: HostConnecting {
         case .disconnected(let reason):
             pendingSeed = nil
             clearSeedRetry()
+            resetTimelineState()
             if let reason, Self.authRejectionReasons.contains(reason) {
                 sink.setStatus(entry.id, .unauthorized)
                 stopRetrying()
@@ -130,6 +161,7 @@ public final class HostConnection: HostConnecting {
         case .disposed:
             pendingSeed = nil
             clearSeedRetry()
+            resetTimelineState()
             sink.setStatus(entry.id, .disconnected)
         }
     }
@@ -223,6 +255,76 @@ public final class HostConnection: HostConnecting {
             sink.setHostname(entry.id, info.hostname)
         }
         sink.setStatus(entry.id, .connected)
+        scheduleTimelineSync(force: true)
+    }
+
+    private func scheduleTimelineSync(force: Bool = false) {
+        guard !closed, session.connectionState == .connected, pendingSeed == nil else { return }
+        if desiredTimelineAgentIds.isEmpty && appliedTimelineAgentIds.isEmpty { return }
+        if !force, desiredTimelineAgentIds == appliedTimelineAgentIds, desiredTimelineAgentIds.isSubset(of: seededTimelineAgentIds) {
+            return
+        }
+        timelineSyncTask?.cancel()
+        let targetIds = desiredTimelineAgentIds
+        timelineSyncTask = Task { [weak self] in
+            guard let self, !self.closed, self.session.connectionState == .connected else { return }
+            let sorted = targetIds.sorted()
+            if force || targetIds != self.appliedTimelineAgentIds {
+                do {
+                    _ = try await self.session.setAgentTimelineSubscription(agentIds: sorted)
+                    guard !Task.isCancelled, !self.closed else { return }
+                    self.appliedTimelineAgentIds = targetIds
+                } catch {
+                    return
+                }
+            }
+            for agentId in sorted where !self.seededTimelineAgentIds.contains(agentId) && self.timelineFetchTasks[agentId] == nil {
+                self.startTimelineSeed(for: agentId)
+            }
+        }
+    }
+
+    private func startTimelineSeed(for agentId: String) {
+        pendingTimelineStreams[agentId] = []
+        timelineFetchTasks[agentId] = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.timelineFetchTasks.removeValue(forKey: agentId)
+            }
+            do {
+                let response = try await self.session.fetchAgentTimeline(agentId: agentId, limit: Self.timelineSeedLimit)
+                guard !Task.isCancelled, !self.closed, self.desiredTimelineAgentIds.contains(agentId) else {
+                    self.pendingTimelineStreams.removeValue(forKey: agentId)
+                    return
+                }
+                self.seededTimelineAgentIds.insert(agentId)
+                let buffered = self.pendingTimelineStreams.removeValue(forKey: agentId) ?? []
+                if response.error == nil {
+                    self.sink.seedAgentTimeline(self.entry.id, agentId: agentId, items: response.items)
+                }
+                for stream in buffered {
+                    self.sink.applyAgentStream(self.entry.id, stream)
+                }
+            } catch {
+                let buffered = self.pendingTimelineStreams.removeValue(forKey: agentId) ?? []
+                guard !Task.isCancelled, !self.closed, self.desiredTimelineAgentIds.contains(agentId) else { return }
+                // Even if initial tail fetch fails (e.g. older daemon), still flush
+                // live stream events so real-time updates work.
+                for stream in buffered {
+                    self.sink.applyAgentStream(self.entry.id, stream)
+                }
+            }
+        }
+    }
+
+    private func resetTimelineState() {
+        timelineSyncTask?.cancel()
+        timelineSyncTask = nil
+        for task in timelineFetchTasks.values { task.cancel() }
+        timelineFetchTasks.removeAll()
+        pendingTimelineStreams.removeAll()
+        appliedTimelineAgentIds.removeAll()
+        seededTimelineAgentIds.removeAll()
     }
 
     private func clearSeedRetry() {
@@ -233,9 +335,11 @@ public final class HostConnection: HostConnecting {
     private func unsubscribeAll() {
         unsubscribeStatus?()
         unsubscribeAgents?()
+        unsubscribeAgentStreams?()
         unsubscribeWorkspaces?()
         unsubscribeStatus = nil
         unsubscribeAgents = nil
+        unsubscribeAgentStreams = nil
         unsubscribeWorkspaces = nil
     }
 }

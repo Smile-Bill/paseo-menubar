@@ -49,7 +49,21 @@ final class AppCoordinator {
     }
 
     private func syncMenuBarDisplay() {
-        menuBarDisplay.update(model: model, sessions: carouselSessions)
+        let sessions = carouselSessions
+        menuBarDisplay.update(model: model, sessions: sessions)
+        syncTimelineSubscriptions(for: sessions)
+    }
+
+    private func syncTimelineSubscriptions(for sessions: [TrayRunningSession]) {
+        guard fleet != nil else { return }
+        var byHost: [String: Set<String>] = [:]
+        for session in sessions {
+            guard let agentId = session.target.agentId, !agentId.isEmpty else { continue }
+            if (byHost[session.target.hostId]?.count ?? 0) < 12 {
+                byHost[session.target.hostId, default: []].insert(agentId)
+            }
+        }
+        fleet.setTimelineSubscriptions(byHost)
     }
 
     @ObservationIgnored private let store = HostStore()

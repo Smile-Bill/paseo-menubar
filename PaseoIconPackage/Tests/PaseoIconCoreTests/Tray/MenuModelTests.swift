@@ -35,8 +35,13 @@ struct MenuModelTests {
         )
     }
 
-    private func build(_ model: TrayViewModel, loginItemEnabled: Bool = false, hostsExpanded: Bool = false) -> [MenuItem] {
-        MenuModel.build(model, loginItemEnabled: loginItemEnabled, hostsExpanded: hostsExpanded)
+    private func build(
+        _ model: TrayViewModel,
+        loginItemEnabled: Bool = false,
+        hostsExpanded: Bool = false,
+        doneExpanded: Bool = false
+    ) -> [MenuItem] {
+        MenuModel.build(model, loginItemEnabled: loginItemEnabled, hostsExpanded: hostsExpanded, doneExpanded: doneExpanded)
     }
 
     private func hostRows(_ items: [MenuItem]) -> [String] {
@@ -52,7 +57,12 @@ struct MenuModelTests {
     }
 
     private func headings(_ items: [MenuItem]) -> [String] {
-        items.compactMap { if case .sectionHeading(_, let label) = $0 { label } else { nil } }
+        items.compactMap {
+            switch $0 {
+            case .sectionHeading(_, let label), .collapsibleSectionHeading(_, let label, _, _): label
+            default: nil
+            }
+        }
     }
 
     @Test("shows an explicit empty state")
@@ -79,8 +89,10 @@ struct MenuModelTests {
             TrayMenuSection(bucket: .done, rows: [row(workspaceId: "w2")], overflow: 0),
         ]))
         let buckets = items.compactMap { item -> WorkspaceStateBucket? in
-            if case .sectionHeading(let bucket, _) = item { return bucket }
-            return nil
+            switch item {
+            case .sectionHeading(let bucket, _), .collapsibleSectionHeading(let bucket, _, _, _): return bucket
+            default: return nil
+            }
         }
         #expect(buckets == [.needsInput, .done])
     }
@@ -91,18 +103,35 @@ struct MenuModelTests {
             TrayMenuSection(bucket: .needsInput, rows: [row()], overflow: 0),
             TrayMenuSection(bucket: .running, rows: [row(workspaceId: "w2")], overflow: 0),
             TrayMenuSection(bucket: .done, rows: [row(workspaceId: "w3")], overflow: 0),
-        ]))
+        ]), doneExpanded: true)
         // Shape down to the footer: heading, row, rule, heading, row, rule,
         // heading, row. A leading rule would show up in position 0.
         let shape = items.prefix(8).map { item -> String in
             switch item {
             case .separator: "---"
-            case .sectionHeading(_, let label): label
+            case .sectionHeading(_, let label), .collapsibleSectionHeading(_, let label, _, _): label
             case .workspace(_, let label): label
             default: "?"
             }
         }
         #expect(shape == ["Needs input", "fix-login  ·  paseo", "---", "Working", "fix-login  ·  paseo", "---", "Done", "fix-login  ·  paseo"])
+    }
+
+    @Test("collapses the Done section by default and reveals its rows when expanded")
+    func doneCollapsedByDefault() {
+        let m = model(sections: [
+            TrayMenuSection(bucket: .done, rows: [row(workspaceId: "w1"), row(workspaceId: "w2")], overflow: 3),
+        ])
+        let collapsed = build(m)
+        #expect(collapsed.contains(.collapsibleSectionHeading(bucket: .done, label: "Done", count: 5, expanded: false)))
+        #expect(!collapsed.contains(where: { if case .workspace = $0 { return true }; return false }))
+        #expect(!collapsed.contains(where: { if case .overflow = $0 { return true }; return false }))
+
+        let expanded = build(m, doneExpanded: true)
+        #expect(expanded.contains(.collapsibleSectionHeading(bucket: .done, label: "Done", count: 5, expanded: true)))
+        let rows = expanded.compactMap { if case .workspace(let r, _) = $0 { r.workspaceId } else { nil } }
+        #expect(rows == ["w1", "w2"])
+        #expect(expanded.contains(.overflow(bucket: .done, label: "…and 3 more")))
     }
 
     @Test("draws no rule when only one section has anything in it")

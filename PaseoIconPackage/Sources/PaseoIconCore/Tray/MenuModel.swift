@@ -6,6 +6,9 @@ import Foundation
 public enum MenuItem: Equatable, Sendable, Identifiable {
     /// A disabled section heading carrying its bucket's icon.
     case sectionHeading(bucket: WorkspaceStateBucket, label: String)
+    /// A clickable section heading that expands or collapses its workspace rows
+    /// (used for `done`, which starts collapsed so active work stays prominent).
+    case collapsibleSectionHeading(bucket: WorkspaceStateBucket, label: String, count: Int, expanded: Bool)
     case workspace(row: TrayWorkspaceRow, label: String)
     /// The capped rows are only reachable in the app, so this opens it. It
     /// carries its section's bucket rather than the count it dropped, because
@@ -32,6 +35,7 @@ public enum MenuItem: Equatable, Sendable, Identifiable {
     public var id: String {
         switch self {
         case .sectionHeading(let bucket, _): "heading:\(bucket.rawValue)"
+        case .collapsibleSectionHeading(let bucket, _, _, _): "heading:\(bucket.rawValue)"
         case .workspace(let row, _): "row:\(row.id)"
         case .overflow(let bucket, _): "overflow:\(bucket.rawValue)"
         case .separator(let index): "sep:\(index)"
@@ -118,7 +122,12 @@ public enum MenuModel {
     /// `hostsExpanded` is the panel's own state, passed in for the same reason
     /// `loginItemEnabled` is: the menu is data, so the rows that exist are
     /// decided here and tested here, not hidden by the view that draws them.
-    public static func build(_ model: TrayViewModel, loginItemEnabled: Bool, hostsExpanded: Bool = false) -> [MenuItem] {
+    public static func build(
+        _ model: TrayViewModel,
+        loginItemEnabled: Bool,
+        hostsExpanded: Bool = false,
+        doneExpanded: Bool = false
+    ) -> [MenuItem] {
         var items: [MenuItem] = []
         var separators = 0
         var notes = 0
@@ -143,10 +152,22 @@ public enum MenuModel {
             // leading separator as a stray line under the menu's top edge.
             for (index, section) in model.sections.enumerated() {
                 if index > 0 { separator() }
-                items.append(.sectionHeading(bucket: section.bucket, label: TrayViewModelBuilder.sectionLabels[section.bucket] ?? section.bucket.rawValue))
-                items.append(contentsOf: section.rows.map { .workspace(row: $0, label: rowLabel($0)) })
-                if section.overflow > 0 {
-                    items.append(.overflow(bucket: section.bucket, label: L10n.format("…and %@ more", section.overflow)))
+                let label = TrayViewModelBuilder.sectionLabels[section.bucket] ?? section.bucket.rawValue
+                if section.bucket == .done {
+                    let totalCount = section.rows.count + section.overflow
+                    items.append(.collapsibleSectionHeading(bucket: .done, label: label, count: totalCount, expanded: doneExpanded))
+                    if doneExpanded {
+                        items.append(contentsOf: section.rows.map { .workspace(row: $0, label: rowLabel($0)) })
+                        if section.overflow > 0 {
+                            items.append(.overflow(bucket: section.bucket, label: L10n.format("…and %@ more", section.overflow)))
+                        }
+                    }
+                } else {
+                    items.append(.sectionHeading(bucket: section.bucket, label: label))
+                    items.append(contentsOf: section.rows.map { .workspace(row: $0, label: rowLabel($0)) })
+                    if section.overflow > 0 {
+                        items.append(.overflow(bucket: section.bucket, label: L10n.format("…and %@ more", section.overflow)))
+                    }
                 }
             }
         }

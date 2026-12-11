@@ -20,6 +20,13 @@ public protocol HostSink: AnyObject {
     func seedWorkspaces(_ hostId: String, _ workspaces: [WorkspaceDescriptor], truncated: Bool)
     func applyAgentUpdate(_ hostId: String, _ update: AgentUpdate)
     func applyWorkspaceUpdate(_ hostId: String, _ update: WorkspaceUpdate)
+    func seedAgentTimeline(_ hostId: String, agentId: String, items: [AgentTimelineItem])
+    func applyAgentStream(_ hostId: String, _ message: AgentStreamMessage)
+}
+
+public extension HostSink {
+    func seedAgentTimeline(_ hostId: String, agentId: String, items: [AgentTimelineItem]) {}
+    func applyAgentStream(_ hostId: String, _ message: AgentStreamMessage) {}
 }
 
 /// What the fleet holds: one host's connection, closable. `HostConnection` is
@@ -28,4 +35,9 @@ public protocol HostSink: AnyObject {
 @MainActor
 public protocol HostConnecting: AnyObject {
     func close()
+    func setTimelineSubscription(_ agentIds: Set<String>)
+}
+
+public extension HostConnecting {
+    func setTimelineSubscription(_ agentIds: Set<String>) {}
 }
