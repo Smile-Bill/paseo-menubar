@@ -141,6 +141,6 @@ describe("the README and the native bundle agree", () => {
   it("promises the macOS this bundle requires", async () => {
     const readme = await readFile(README_PATH, "utf8");
     const major = MIN_MACOS.split(".")[0];
-    expect(readme).toContain(`need macOS ${major} or later`);
+    expect(readme).toContain(`macOS ${major} 或更高版本`);
   });
 });

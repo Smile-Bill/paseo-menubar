@@ -1,154 +1,52 @@
 # Paseo Icon
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+在 macOS 菜单栏查看 [Paseo](https://paseo.sh) 工作区的状态。扫一眼就知道哪些会话在运行、哪些需要你处理，点开面板即可跳到对应会话。
 
-A menu-bar indicator for [Paseo](https://paseo.sh) workspaces on macOS. It shows
-which of your workspaces need input, failed, are ready to review, or are still
-working, and lets you jump straight to one from the tray — no window, no dock icon.
+本仓库源自 Gustavo Ambrozio 和贡献者创建的 [gpambrozio/paseo-menubar](https://github.com/gpambrozio/paseo-menubar)，现由 Smile-Bill 独立维护。感谢原作者和上游贡献者为菜单栏应用及其原生实现所做的工作。项目沿用 [AGPL-3.0-or-later 许可证](LICENSE)。
 
-Licensed under AGPL-3.0-or-later. See [LICENSE](LICENSE).
+## 界面预览
 
-## What it looks like
+截图来自 0.5.14 本地构建，展示的功能以实际安装版本为准。
 
-The tray icon is whichever bucket is most urgent across every host you watch,
-badged with how many entries need you. The panel groups the work into three
-layers — **Needs you**, the running sessions, **Done** — and clicking a row
-opens it in Paseo.
+### 在菜单栏看实时进度
 
-<table>
-<tr>
-<td align="center" width="33%"><b>Needs input</b><br>an agent is waiting on you</td>
-<td align="center" width="33%"><b>Ready to review</b><br>an agent finished, unreviewed</td>
-<td align="center" width="33%"><b>Working</b><br>nothing needs you, so no count</td>
-</tr>
-<tr>
-<td valign="top"><a href="docs/screenshots/needs-input.png"><img width="100%" src="docs/screenshots/needs-input.png" alt="Tray menu with a workspace in the Needs input section"></a></td>
-<td valign="top"><a href="docs/screenshots/ready-to-review.png"><img width="100%" src="docs/screenshots/ready-to-review.png" alt="Tray menu with a workspace in the Ready to review section"></a></td>
-<td valign="top"><a href="docs/screenshots/working.png"><img width="100%" src="docs/screenshots/working.png" alt="Tray menu with workspaces only in the Working and Done sections"></a></td>
-</tr>
-</table>
+铃铛和跑鞋分别显示需要处理的事项数和运行中的会话数。菜单栏还能显示会话当前的工具操作或最新输出。
 
-The **Needs you** list gathers every workspace waiting on input, failed, or
-ready to review, together with finished conversations Paseo still marks
-unread, ranked most urgent first — input, then failure, then finished. A
-finished conversation and its workspace's ready-to-review row are the same
-fact seen from two sides, so the list carries it once, under the
-conversation's own name: that is the click that opens it and clears the
-unread flag. The rows carry the mark of what is being asked — a hand for
-input, a cross for a failure, a green check for a finished conversation — so
-the grouping costs no information. Click any screenshot for a full-size copy.
+<a href="docs/screenshots/menubar-live-zh-cn.png"><img src="docs/screenshots/menubar-live-zh-cn.png" width="570" alt="macOS 菜单栏显示需要处理的事项数、运行中的会话数和当前工具操作"></a>
 
-The running sessions follow beneath the list, each showing what its agent is
-doing right now, and **Done** is a collapsible section that starts collapsed —
-click its heading to expand or fold it away.
+### 在面板里切换会话
 
-Below the workspaces, each host reports whether it is connected, so a daemon
-that has gone away is visible rather than silently missing.
+可以选择「仅计数」「全部」或「指定会话」。面板会集中显示等待输入、失败或待审查的事项，也会列出运行中的会话。点击对应条目即可在 Paseo 中打开。
 
-## Install
+<a href="docs/screenshots/panel-running-zh-cn.png"><img src="docs/screenshots/panel-running-zh-cn.png" width="480" alt="Paseo Icon 面板显示三个菜单栏模式和一条正在运行的会话"></a>
 
-Download the dmg from [the latest release](https://github.com/Smile-Bill/paseo-menubar/releases/latest),
-open it, and drag `PaseoIcon.app` onto the `Applications` folder beside it. A
-plain zip of the app is attached to the release as well, if you prefer to copy
-it yourself.
+### 按完成时间回看工作区
 
-Builds are Apple Silicon only and need macOS 14 or later. This fork's builds
-are ad-hoc signed and not notarized, so the first launch may need a
-right-click → **Open**, or `xattr -cr PaseoIcon.app` on the installed app.
+「已完成」默认收起，展开后按进入完成状态的时间从新到旧排列。长列表可独立滚动，展开后仍能直接使用下方的主机状态、打开 Paseo、登录时启动和退出等操作。
 
-This repository is an independently maintained fork of
-[gpambrozio/paseo-menubar](https://github.com/gpambrozio/paseo-menubar); the
-upstream Homebrew cask (`brew install --cask gpambrozio/tap/paseo-menubar`)
-installs the upstream build, not this one.
+<a href="docs/screenshots/panel-done-zh-cn.png"><img src="docs/screenshots/panel-done-zh-cn.png" width="480" alt="已完成列表展开并独立滚动，主机状态和退出入口仍在下方可见"></a>
 
-To remove the app, use **Remove Saved Password** in the tray first if you
-saved one in Keychain, quit from the tray (**Quit Paseo Icon**), and delete
-it from `/Applications`.
+## 安装
 
-## Requirements
+- 需要 Apple Silicon 芯片的 Mac，运行 macOS 14 或更高版本。
+- 先安装 [Paseo 桌面应用](https://paseo.sh)，并在其中配对至少一台主机。
+- 从[本仓库的发布页](https://github.com/Smile-Bill/paseo-menubar/releases/latest)下载 `arm64.dmg`，打开后把 `PaseoIcon.app` 拖入「应用程序」。也可以下载 ZIP，解压后将应用移入同一目录。
+- 本仓库发布的构建未经 Apple 公证。首次打开时如果 macOS 拦截应用，请先确认下载来源，再按「系统设置 → 隐私与安全性」中的提示操作。
 
-Paseo Icon needs the [Paseo desktop app](https://paseo.sh) installed and at
-least one host paired in it. It does not run agents itself — it is a status
-indicator and launcher for daemons the desktop app already knows about.
+Paseo Icon 会自动读取 Paseo 桌面应用中已配对的主机。可以在面板里展开主机列表查看连接状态。直连主机需要单独设置守护进程密码时，可以在对应主机下保存密码，密码由 macOS 钥匙串管理。
 
-## Hosts
+上游维护的 Homebrew 安装命令为 `brew install --cask gpambrozio/tap/paseo-menubar`，会安装上游发布的版本。
 
-There is nothing to configure. Paseo Icon reads the host list straight out of
-the Paseo desktop app's own storage, so it shows exactly the hosts the app's
-sidebar shows, with the credentials the app already holds. Pair a host in the
-Paseo app and it appears in the menu bar within a moment; remove it there and
-it goes away.
+## 从源码构建
 
-For a direct connection, expand the host summary and choose **Daemon password…**
-under the host. **Save and Retry** saves the password in macOS Keychain and
-reconnects that host. The saved password takes precedence for that host and
-endpoint. **Remove Saved Password** restores the desktop app credential.
-
-If the tray shows **No hosts yet**, the desktop app has no hosts paired. If it
-shows a configuration error naming the Paseo app, the app is not installed or
-its storage could not be read; the row opens the app, which is where every
-one of those is fixed.
-
-## Menu bar display
-
-The bell and sneaker counts show how many entries the Needs you list holds and
-how many sessions are running. The menu bar display picker can show counts
-alone, cycle through every running session, or cycle through sessions selected
-in the panel. Click a session in the panel to open it in Paseo.
-
-When a running session is on the menu bar, the label shows what that session is
-doing right now rather than its name: the tool call in flight (**Running
-`npm test`**, **Reading `MenuBarLabel.swift`**, **Editing…**, **Searching…**),
-or, when no tool is running, the latest model output as it streams in, or the
-plan step currently under way. The agent's thinking is never shown; if a turn
-has just started and has produced nothing yet, the label falls back to the
-session name until output arrives. Workspace rows in the panel keep the session
-name and show the same live content as a dim subtitle beneath it.
-
-The live feed is subscribed only for the session the menu bar is actually
-displaying — switching the display to counts alone unsubscribes, so idling
-costs nothing.
-
-The interface follows macOS language preferences. English and Simplified Chinese
-are bundled. To add a language, copy the English `Localizable.strings` catalog
-under `PaseoIconCore/Resources` to the new language's `.lproj` directory, translate
-the values, and add its language identifier to `CFBundleLocalizations` in
-`scripts/native-bundle.mjs`.
-
-## Development
-
-The app is a Swift package in `PaseoIconPackage/`. What is left at the root is
-build tooling under `scripts/`.
+需要 Xcode 16.3 或更高版本，以及 Node.js 和 npm。应用位于 [PaseoIconPackage](PaseoIconPackage)，使用 Swift、SwiftUI 和 AppKit。
 
 ```bash
 npm install
-npm run icons                               # tray glyphs and the app icon
-swift run --package-path PaseoIconPackage PaseoIcon
+npm run icons
+swift build --package-path PaseoIconPackage
 npm run typecheck
-npm test                                    # the scripts suite, then swift test
-npm run dist -- --version 0.4.0             # build an unsigned bundle
+npm test
 ```
 
-The tray glyphs are generated by `npm run icons` and are not committed. The
-directory they land in is, empty, because the package declares it as a resource
-and will not build without it — a clone that skips the icon step builds and
-tests fine, and the app names the missing glyph at launch.
-
-On macOS with Homebrew's `libvips` installed, `npm install` needs
-`SHARP_IGNORE_GLOBAL_LIBVIPS=1` set, or `sharp` tries to build against the
-Homebrew copy and fails:
-
-```bash
-SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm install
-```
-
-## Platform support
-
-macOS only. Windows and Linux are not built yet.
-
-## Design
-
-`docs/superpowers/` holds the design documents this app was built from and the
-plans that followed them. The design documents bind; the plans are kept as a
-record of why things are shaped the way they are, not as instructions.
-[AGENTS.md](AGENTS.md) covers the conventions.
+如果本机安装了 Homebrew 的 `libvips`，可以用 `SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm install` 安装依赖。开发约定见 [AGENTS.md](AGENTS.md)，原项目的设计文档见 [docs/superpowers](docs/superpowers)。
