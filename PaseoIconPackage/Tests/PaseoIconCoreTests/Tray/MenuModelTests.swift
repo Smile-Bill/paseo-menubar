@@ -329,6 +329,21 @@ struct MenuModelTests {
         #expect(!build(model(), loginItemEnabled: false).contains(.loginItem(enabled: true)))
     }
 
+    @Test("labels the panel with the running version")
+    func versionLabel() throws {
+        let items = build(model(), loginItemEnabled: false)
+        let labels = items.compactMap { item -> String? in
+            if case .versionLabel(let text) = item { return text }
+            return nil
+        }
+        #expect(labels.count == 1)
+        #expect(labels.first?.hasPrefix("Paseo Icon ") == true)
+        // The label never ships an empty number: a clone without a bundle
+        // reads "dev" rather than "Paseo Icon " with nothing after it.
+        let text = try #require(labels.first)
+        #expect(text != "Paseo Icon ")
+    }
+
     @Test("names a bucket this build does not know, one row per state")
     func unknownStateRows() {
         let items = build(model(

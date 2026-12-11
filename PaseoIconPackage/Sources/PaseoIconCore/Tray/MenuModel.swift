@@ -30,6 +30,10 @@ public enum MenuItem: Equatable, Sendable, Identifiable {
     case hostStatus(hostId: String, label: String, retryable: Bool)
     case openApp
     case loginItem(enabled: Bool)
+    /// The running version, so the panel names the build it was drawn by.
+    /// A replaced bundle keeps its old process alive, and the tray looks
+    /// identical to the one it replaced — the number is how that is told.
+    case versionLabel(text: String)
     case quit
 
     public var id: String {
@@ -45,6 +49,7 @@ public enum MenuItem: Equatable, Sendable, Identifiable {
         case .hostStatus(let hostId, _, _): "host:\(hostId)"
         case .openApp: "openApp"
         case .loginItem: "loginItem"
+        case .versionLabel: "versionLabel"
         case .quit: "quit"
         }
     }
@@ -218,6 +223,7 @@ public enum MenuModel {
         separator()
         items.append(.openApp)
         items.append(.loginItem(enabled: loginItemEnabled))
+        items.append(.versionLabel(text: "Paseo Icon " + AppVersion.display))
         separator()
         items.append(.quit)
         return items

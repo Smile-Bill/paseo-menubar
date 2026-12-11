@@ -251,6 +251,11 @@ struct MenuContent: View {
                 .font(MenuMetrics.font)
             }
 
+        case .versionLabel(let text):
+            MenuStaticRow {
+                Text(text).font(MenuMetrics.hostFont).foregroundStyle(.secondary)
+            }
+
         case .quit:
             MenuActionRow { coordinator.quit() } label: { _ in
                 Text(L10n.text("Quit Paseo Icon")).font(MenuMetrics.font)
